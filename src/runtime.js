@@ -3,7 +3,7 @@
    Measures words in the element's real font, picks whole-paragraph breaks
    (tight right edge, phrases kept together) and inserts <br class="ar-br">.
    Re-runs on resize and when fonts load. Inline markup (links, em) is kept. */
-(function () {
+function createAutoRag(auto) {
   var PRESETS = {
     balanced: { bond: 1, tight: 1 },
     phrases: { bond: 1.5, tight: 0.5 },
@@ -248,7 +248,7 @@
   }
 
   var widths = new WeakMap();
-  var ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function (entries) {
+  var ro = auto && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function (entries) {
     for (var i = 0; i < entries.length; i++) {
       var el = entries[i].target, w = el.clientWidth;
       if (widths.get(el) === w) continue;   // our own <br>s don't change the width
@@ -278,7 +278,9 @@
     var go = function () { ragAll(); watch(); };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  if (auto) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  }
 
-  window.AutoRag = { _measure: measureWords, _breakAt: breakAt, _lineCount: lineCount, _groupLines: groupLines, _letters: letters, _ragsLeft: ragsLeft, _applyFit: applyFit, _correctLines: correctLines, _originals: originals, calibrate: calibrate, solveWords: solveWords, tokenize: tokenize, reset: function (el) { originals.delete(el); widths.delete(el); }, watch: watch, rag: rag, ragAll: ragAll, solveText: solveText, phraseSafe: phraseSafe, fontOf: fontOf, presets: PRESETS };
-})();
+  return { _measure: measureWords, _breakAt: breakAt, _lineCount: lineCount, _groupLines: groupLines, _letters: letters, _ragsLeft: ragsLeft, _applyFit: applyFit, _correctLines: correctLines, _originals: originals, calibrate: calibrate, solveWords: solveWords, tokenize: tokenize, reset: function (el) { originals.delete(el); widths.delete(el); }, watch: watch, rag: rag, ragAll: ragAll, solveText: solveText, phraseSafe: phraseSafe, fontOf: fontOf, presets: PRESETS };
+}

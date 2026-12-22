@@ -68,6 +68,20 @@ function Intro() {
 
 Paragraphs are set again when their width changes. In React, keep the paragraph's text static, or give the element a `key` that changes with the text.
 
+### Set a paragraph yourself
+
+If your site already knows when to set a paragraph, import the engine on its own. It uses the same settings and line breaks as the panel. Importing it leaves the page alone.
+
+```js
+import { apply, restore } from 'good-rag/engine'
+
+const intro = document.querySelector('.intro')
+await document.fonts.ready
+apply(intro, { track: 10 })
+```
+
+Call `apply` again when the column width or font changes. Paragraphs in the same column can adjust one another’s line endings. Call `restore(intro)` before replacing the text. Both functions rebuild the contents of the paragraph, so use them on static text.
+
 ## Settings
 
 All optional. For example, `<p data-good-rag='{"track":10}'>` keeps the tracking changes smaller.
@@ -104,7 +118,7 @@ node package/cli.mjs path/to/a/folder-of-html
 | `package/` | what goes to npm |
 | `extension/` | the Chrome extension: load it unpacked at `chrome://extensions` |
 
-No dependencies. Edit `src/`, then run `sh build.sh`; the two `goodrag.js` files are built.
+No dependencies. Edit `src/`, then run `sh build.sh`; this builds both copies of `goodrag.js` and `package/engine.mjs`. Serve the repository with `python3 -m http.server` and open `/test/engine.html` to compare the two imports.
 
 **Is your language set wrong?** Open an issue with the text, the column width and a screenshot. The rules for small words are in `SMALL`, in `src/engine.js`.
 

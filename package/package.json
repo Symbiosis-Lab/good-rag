@@ -15,6 +15,10 @@
   "main": "goodrag.js",
   "exports": {
     ".": "./goodrag.js",
+    "./engine": {
+      "types": "./engine.d.mts",
+      "import": "./engine.mjs"
+    },
     "./dev": {
       "types": "./dev.d.ts",
       "default": "./dev.mjs"
@@ -28,6 +32,9 @@
     "cli.mjs",
     "serve.mjs",
     "goodrag.js",
+    "engine.mjs",
+    "engine.d.mts",
+    "settings.d.ts",
     "dev.mjs",
     "dev.d.ts",
     "react.mjs",
