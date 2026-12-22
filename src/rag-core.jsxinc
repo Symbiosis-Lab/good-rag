@@ -87,7 +87,6 @@ RAG.fit = {
   target: 0.995,                    // widest rectangle tried: 99.5% of the measure
   tightenCost: 1,                   // cost per % a line is tightened (reads calm)
   loosenCost: 12,                   // loosening shows: much dearer, so it tightens first
-  narrowCost: 0.25,                 // per line, per (% narrower than the box)^2
   narrowCost: 4000,                 // per line, per % the rectangle sits inside the column: fill the column
   minRect: 0.93,                    // never make the rectangle narrower than 93% of the box (keep the column)
   missCost: 6000,                   // at intensity 1: per % a line still falls short of the edge (a hole in the rectangle)

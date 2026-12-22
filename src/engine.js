@@ -16,7 +16,7 @@
    how far a short line may loosen. Lines inside the level's free band keep their natural spacing.
 */
 var GoodRagEngine = (function () {
-  var AR = window.AutoRag;
+  var AR = AutoRag;
   var DEFAULTS = { level: 'meticulous', track: 20, softBreaks: true, wordSpacing: true, hyph: false, hand: [] };
   var LEVELS = ['natural', 'meticulous'];
 
@@ -624,6 +624,23 @@ var GoodRagEngine = (function () {
     if (AR._originals.has(el)) el.innerHTML = AR._originals.get(el);
   }
 
+  // The panel restores temporarily for previews. A caller handing the paragraph back may replace its text or width.
+  function release(el) {
+    if (!AR._originals.has(el)) return;
+    restore(el);
+    AR.reset(el);
+    set.delete(el.__grRef);
+    delete el.__grRef;
+    delete el.__goodrag;
+    delete el.__grMW;
+    delete el.__grW;
+    delete el.__grMin;
+    delete el.__grFl;
+    delete el.__grHand;
+    delete el.__grEnds;
+    delete el.__grWarned;
+  }
+
   /* ---- one column, one edge ----
      Paragraphs stacked in a column are read as one shape. Each could settle on its own edge, a few percent inside the
      measure, and the column would step in and out between them. So the ones already set share an edge: the one that
@@ -861,6 +878,6 @@ var GoodRagEngine = (function () {
   function openShare(level, k) { var L = RAG.levels[level] || RAG.levels.natural; return (k === 'space' ? L.words[1] / -L.words[0] : 1) * L.loosen; }
 
   return { ragsLeft: function (el) { return AR._ragsLeft(getComputedStyle(el)); }, isList: isList, holdsList: holdsList, wordCount: wordCount, lastWord: function (s, el) { var p = tokens(s, {}, langOf(el)).pieces; return p[p.length - 1] || ''; }, openShare: openShare, defaults: DEFAULTS, levels: LEVELS, defaultsFor: defaultsFor, levelTrack: levelTrack, levelSpace: levelSpace,
-    ragWith: ragWith, restore: restore, offsetOf: offsetOf, selectRange: selectRange, plan: plan, optimize: optimize, settle: settle, settleAt: settleAt, before: before, lineBoxes: lineBoxes,
+    ragWith: ragWith, restore: restore, release: release, offsetOf: offsetOf, selectRange: selectRange, plan: plan, optimize: optimize, settle: settle, settleAt: settleAt, before: before, lineBoxes: lineBoxes,
     measureLines: measureLines, exportHTML: exportHTML, exportCSS: exportCSS, norm: norm, original: original, handLines: handLines, handWidth: handWidth, fontFor: fontFor, textOf: textOf, flowText: flowText, flow: flow };
 })();
