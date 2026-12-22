@@ -1,6 +1,6 @@
 # good-rag
 
-Finds poor rags and widows on the site you are building, marks them in red pen, and fixes them. Lines end close to a rectangle, never justified. Your words are never changed: only where lines break, plus small tracking and word spacing moves inside the limits you set.
+**Good Rag is a typesetting tool for print and web.** It marks awkward rags and short last lines (widows) in red, then adjusts line breaks, letter spacing, and word spacing within the limits you set. The result is a more balanced paragraph that keeps its naturally ragged edge and every word you wrote.
 
 ## Use it
 
