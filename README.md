@@ -112,10 +112,10 @@ No dependencies. Edit `src/`, then run `sh build.sh`; the two `goodrag.js` files
 
 ## Who made this
 
-Good Rag is designed and benchmarked by [Jean Chen](https://jeanxcrj.com). Jean is a designer, not a developer: she decides what a good rag looks like and tests the results against it. All of the code is written by Claude, Anthropic's AI model, and reviewed by some of her developer friends.
+**[Jean Chen](https://jeanxcrj.com)** designed Good Rag, tuned its line breaks and spacing, and benchmarked the results across 240+ paragraph settings. Claude, Anthropic’s AI model, wrote the code, and a few of Jean’s developer friends reviewed it.
 
-If you read the code and see something that could be better, issues and pull requests are very welcome.
+If you try Good Rag and a paragraph comes out looking weird, [open an issue](https://github.com/jeanxcrj/good-rag/issues) with an example. Pull requests are welcome, too.
 
-Hyphenation patterns: Liang's TeX patterns for US English. The pen lettering is Red Pen Notes, also by Jean.
+Good Rag uses Liang’s TeX hyphenation patterns for US English. The red pen lettering is Red Pen Notes, also designed by Jean.
 
-MIT License.
+Released under the MIT License.
