@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Good Rag engine</title>
+<p id="result">Running…</p>
+<p data-autorag style="width:180px">Importing the engine should leave this narrow paragraph alone, even when the page is ready.</p>
+<script type="module">
+  import { apply, restore } from '../package/engine.mjs';
+
+  const result = document.querySelector('#result');
+  function check(ok, message) {
+    if (!ok) throw new Error(result.textContent = message);
+  }
+
+  await document.fonts.ready;
+  const sample = document.createElement('p');
+  sample.textContent = 'One';
+  document.body.append(sample);
+  check(apply(sample) === null, 'Set a single word');
+  restore(sample);
+  sample.remove();
+  check(!window.AutoRag && !window.GoodRag && !document.querySelector('[data-autorag] *'), 'Engine started automatically');
+
+  const script = document.createElement('script');
+  script.src = '../package/goodrag.js';
+  await new Promise((resolve, reject) => {
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  });
+
+  const text = 'We caught the <em>last ferry</em> home. The lights along the shore came on one by one as we crossed the bay.';
+  const p = document.createElement('p');
+  p.innerHTML = text;
+  document.body.append(p);
+  for (const width of [210, 340]) {
+    p.style.width = width + 'px';
+    const reference = p.cloneNode(true);
+    p.after(reference);
+    GoodRag.apply(reference, { track: 10 });
+    const stats = apply(p, { track: 10 });
+    check(stats && stats.lines > 1 && p.querySelector('.ar-fit'), 'No lines set');
+    check(p.innerHTML === reference.innerHTML, 'Different breaks or spacing at ' + width);
+    reference.remove();
+    restore(p);
+    check(p.innerHTML === text, 'Original markup lost');
+  }
+  result.textContent = 'Passed';
+</script>
