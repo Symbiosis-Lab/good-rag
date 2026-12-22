@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 export type GoodRagSettings = {
-  /** how close to a rectangle */ level?: 'natural' | 'meticulous';
+  /** @deprecated there is one mode now; still accepted so older code keeps working */ level?: 'natural' | 'meticulous';
   /** tracking limit, plus or minus, in 1/1000 em (0 to 20) */ track?: number;
   /** word spacing limit, plus or minus, in % (0 to 20) */ space?: number;
   /** move words to the next line */ softBreaks?: boolean;

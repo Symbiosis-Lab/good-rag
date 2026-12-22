@@ -4,7 +4,7 @@ import { useRef, useEffect } from 'react';
 let lib;
 const load = () => lib || (lib = import('./goodrag.js').then((m) => m.default || window.GoodRag));
 
-// const ref = useGoodRag('Intro', { level: 'meticulous' })  ->  <p ref={ref}>...</p>
+// const ref = useGoodRag('Intro')  ->  <p ref={ref}>...</p>
 export function useGoodRag(name, settings = {}) {
   const ref = useRef(null);
   const key = JSON.stringify(settings);

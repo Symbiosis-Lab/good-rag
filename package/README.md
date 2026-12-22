@@ -54,13 +54,13 @@ The panel only changes the page in your browser. To keep a fix, press **Copy cha
 import { useGoodRag } from 'good-rag/react'
 
 function Intro() {
-  const ref = useGoodRag('Intro', { level: 'meticulous' })
+  const ref = useGoodRag('Intro')
   return <p ref={ref}>...</p>
 }
 ```
 
 ```html
-<p data-good-rag='{"level":"meticulous"}'>...</p>
+<p data-good-rag>...</p>
 <script src="/goodrag.js"></script>
 ```
 
@@ -68,9 +68,10 @@ Paragraphs are set again when their width changes. In React, keep the paragraph'
 
 ## Settings
 
+All optional. For example, `<p data-good-rag='{"track":10}'>` keeps the tracking changes smaller.
+
 | key | values | |
 |---|---|---|
-| `level` | `natural`, `meticulous` | how close to a rectangle |
 | `track` | 0 to 20 | tracking limit, plus or minus, in 1/1000 em |
 | `space` | 0 to 20 | word spacing limit, plus or minus, in % |
 | `softBreaks` | `true`, `false` | move words to the next line |
