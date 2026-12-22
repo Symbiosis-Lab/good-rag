@@ -870,6 +870,15 @@ var GoodRagEngine = (function () {
     ur: ['', '', 'اور یا کہ'],
     hi: ['', '', 'और या कि लेकिन']
   };
+  // words that belong to the one before them, so a line never starts with one: "in", "from", "of" follow their noun in Hindi and Urdu
+  var AFTER = {
+    hi: 'में से को का की के ने पर तक भी ही तो',
+    ur: 'میں سے کو کا کی کے نے پر تک بھی ہی تو'
+  };
+  function follows(words, i, lang) {
+    var l = AFTER[ALIAS[lang] || lang], w = words[i + 1];
+    return !!l && !!w && !/[,;:.!?\u0964\u060c\u061b\u06d4]$/.test(words[i]) && (' ' + l + ' ').indexOf(' ' + w.replace(/[\p{P}]+$/u, '') + ' ') >= 0;
+  }
   var ALIAS = { nb: 'no', nn: 'no', bs: 'hr', sh: 'sr', ms: 'id', iw: 'he', 'in': 'id' };
   function speak(lang) {
     var was = [RAG.strongAfter, RAG.prepAfter, RAG.mediumAfter];
@@ -962,18 +971,36 @@ var GoodRagEngine = (function () {
      (the last line too) that would end closer than one step pay FLUSH, more than any phrase or dent worth keeping.
      A Chinese or Japanese word split in two pays INWORD: only when nothing else will do.
      A compound broken after its own hyphen pays COMPOUND, twice that for a stub: worth it only to close a real hole.
+     A Hindi or Urdu line starting with a word that belongs to the one before pays PARTED: almost never.
      only (optional): the line ends allowed, when the breaks are already decided.
      pick (optional): the edge to use, 0 to EDGES, when the whole column has agreed on one. */
-  var STEP = 0.4, FLUSH = 150, REACH = 4, DEEP = 1200, PAIR = 400, SWING = 600, EASY = 0.5, FINE = 2, COMPOUND = 200, INWORD = 400, EDGES = 16;                                    // the step is in ems: enough to see, too little to look ragged
+  var STEP = 0.4, FLUSH = 150, REACH = 4, DEEP = 1200, PAIR = 400, SWING = 600, EASY = 0.5, FINE = 2, COMPOUND = 200, INWORD = 400, PARTED = 1500, EDGES = 16;                                    // the step is in ems: enough to see, too little to look ragged
+  var asked = new Map();
   function even(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, pick) {
+    var key = JSON.stringify([tk.pieces, tk.whole, tk.hy, tk.gl, tk.lang, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, RAG.capsOverride, RAG.opts, RAG.strongAfter, RAG.prepAfter, RAG.mediumAfter]);
+    var found = asked.get(key);
+    if (!found) { found = search(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only); if (asked.size > 120) asked.delete(asked.keys().next().value); }
+    else asked.delete(key);
+    asked.set(key, found);                                        // the latest asked is the last to go
+    if (!found.best) return null;
+    var best = found.ends[pick] || found.best, out = { breaks: [], lines: [], fit: [], cost: best.c, costs: found.costs.slice(), edge: best.e };
+    for (var x = best; x && x.prev; x = x.prev) {
+      out.lines.unshift([x.a, x.b]);
+      out.fit.unshift({ L: x.q.L, Leff: x.q.Leff, ws: x.q.ws, ls: x.q.ls, hy: x.b < widths.length && !!tk.hy[x.b - 1] });
+      if (x.b < widths.length && !hard[x.b - 1]) out.breaks.unshift(x.b - 1);
+    }
+    return out;
+  }
+  function search(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only) {
     var n = widths.length, C = RAG.capsOverride, pw = [0], ps = [0], pc = [0], pg = [0], i, bond = [];
     for (i = 0; i < n; i++) {
       pw.push(pw[i] + widths[i]); ps.push(ps[i] + spaces[i]); pc.push(pc[i] + chars[i]); pg.push(pg[i] + (tk.hy[i] || tk.gl[i] ? 0 : 1));
       var bp = i < n - 1 && !hard[i] && !tk.hy[i] && !tk.gl[i] ? RAG.breakPenalty(tk.whole, i) : 0, o = RAG.opts;
       if (i < n - 1 && !hard[i] && ENUM.test(tk.whole[i])) { bond.push(K.strong * 4); continue; }      // "1." stays with what it numbers
+      if (i < n - 1 && !hard[i] && !tk.hy[i] && !tk.gl[i] && follows(tk.whole, i, tk.lang)) { bond.push(PARTED); continue; }
       bond.push(tk.hy[i] ? 12 : tk.gl[i] ? (tk.gl[i] > 2 ? COMPOUND * (tk.gl[i] - 2) : tk.gl[i] > 1 ? INWORD : 0) : bp >= o.bondStrong ? K.strong : bp >= o.bondPrep ? K.prep : bp >= o.bondName ? K.name : bp > 0 ? K.medium : 0);
     }
-    var room = measure - RAG.opts.safety, best = null, costs = [], picked = null;
+    var room = measure - RAG.opts.safety, best = null, costs = [], ends = [];
     // a line that stops short: small misses hardly show, a dent past 4% does
     function gap(d) { var o = Math.max(0, d - 4); return d * d + K.dent * o * o; }
     function deep(x) { x = Math.max(0, x - 2 * STEP); return DEEP * x * x; }
@@ -1017,7 +1044,8 @@ var GoodRagEngine = (function () {
             if (q.over) q.cost = 400, q.t = 0, q.ws = 0, q.ls = 0, q.d = 0;
             var top = null;
             for (i = 0; i < at[a].length; i++) {
-              var s = at[a][i], c = s.c + q.cost + (s.t === null || q.last ? 0 : K.jump * Math.pow(s.t - q.t, 2) + SWING * Math.pow(Math.max(0, Math.abs(s.t - q.t) - EASY), 2));
+              var s = at[a][i], c = s.c + q.cost; if (top && c >= top.c) continue;      // the rest only adds to it
+              if (s.t !== null && !q.last) { var dt = Math.abs(s.t - q.t), sw = dt > EASY ? dt - EASY : 0; c += K.jump * (dt * dt) + SWING * (sw * sw); if (top && c >= top.c) continue; }
               if (s.q) {
                 var near = Math.abs(s.q.d - q.d);
                 var both = Math.min(s.q.d, q.last ? 0 : q.d) / adj.em - 0.8; if (both > 0 && !s.q.last) c += PAIR * Math.min(1, both * 2.5);
@@ -1036,21 +1064,12 @@ var GoodRagEngine = (function () {
       costs.push(Infinity);
       if (!done) continue;
       done.c += e * e * 1.5; if (!best || done.c < best.c) best = done;   // a narrower column costs a little
-      if (e === pick) picked = done;
+      ends[e] = done;
       // for the column: how far inside the edge its longest line stops, so the paragraph would look narrower than its neighbours
       var near = Infinity; for (var y = done; y && y.prev; y = y.prev) if (!y.q.last) near = Math.min(near, Math.max(0, y.q.d));
       near = near === Infinity ? 0 : near / measure * 100; costs[e] = done.c + REACH * near * near;
     }
-    if (!best) return null;
-    best = picked || best;
-    var out = { breaks: [], lines: [], fit: [], cost: best.c, costs: costs, edge: best.e };
-
-    for (var x = best; x && x.prev; x = x.prev) {
-      out.lines.unshift([x.a, x.b]);
-      out.fit.unshift({ L: x.q.L, Leff: x.q.Leff, ws: x.q.ws, ls: x.q.ls, hy: x.b < n && !!tk.hy[x.b - 1] });
-      if (x.b < n && !hard[x.b - 1]) out.breaks.unshift(x.b - 1);
-    }
-    return out;
+    return { best: best, ends: ends, costs: costs };
   }
 
   // how uneven a set paragraph looks: short lines, tracking that jumps line to line, lines ending on
@@ -1075,7 +1094,7 @@ var GoodRagEngine = (function () {
     var lang = langOf(el);
     if (lang && lang !== 'en') S.hyph = false;                    // the hyphenation patterns are English
     if (JOINED.test(text)) S.track = 0;
-    var tk = tokens(text, S, lang), n = tk.pieces.length;
+    var tk = tokens(text, S, lang), n = tk.pieces.length; tk.lang = lang;
     if (n < 2) return null;
     var me = AR._measure(tk.pieces, f), hyW = AR._measure(['-'], f).widths[0];
     if (f.icons && f.icons.length) {                              // an icon belongs to the word it touches
@@ -2999,7 +3018,8 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
     else { en.name = name; en.code = code; en.kind = kind || en.kind; en.S = code; }
     var o = devMode && store.get(name);
     if (o) en.S = E.norm(o);
-    whenReady(function () { if (entryOf(el)) E.ragWith(el, en.S); });
+    lastW.set(el, shape(el));                                    // not before the fonts are in, and then once
+    whenReady(function () { if (entryOf(el)) { if (el.clientWidth) reset(el, true); else lastW.delete(el); } });
     watch(el);
     if (host) sync();
     return function () {

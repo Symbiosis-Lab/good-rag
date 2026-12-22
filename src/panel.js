@@ -1228,7 +1228,8 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
     else { en.name = name; en.code = code; en.kind = kind || en.kind; en.S = code; }
     var o = devMode && store.get(name);
     if (o) en.S = E.norm(o);
-    whenReady(function () { if (entryOf(el)) E.ragWith(el, en.S); });
+    lastW.set(el, shape(el));                                    // not before the fonts are in, and then once
+    whenReady(function () { if (entryOf(el)) { if (el.clientWidth) reset(el, true); else lastW.delete(el); } });
     watch(el);
     if (host) sync();
     return function () {
