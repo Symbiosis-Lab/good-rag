@@ -1,0 +1,378 @@
+// Auto Rag core: whole-paragraph line breaking for ragged (non-justified) text.
+// Plain ES3 so it runs in InDesign ExtendScript and in node for tests.
+// ASCII only: ExtendScript reads files as MacRoman.
+
+var RAG = {};
+
+// ---- tunables -------------------------------------------------------------
+RAG.opts = {
+  safety: 0.4,          // pt kept free at the end of every line
+  shortPower: 3,        // how steeply short lines are punished
+  shortScale: 0.4,      // cost = (pct short)^power * scale ; 10% short = 400
+  stairPenalty: 250,    // 3 lines stepping the same way (wedge / staircase)
+  stairStep: 0.03,      // a "step" is a change of more than 3% of the measure
+  lastMin: 0.25,        // last line shorter than 25% of the measure is a runt
+  runtPenalty: 1500,
+  lonelyWordPenalty: 2000000, // last line holds a single word (a widow): effectively never
+  bondStrong: 200000,   // never split: "a | party", "Mr. | Smith", "12 | pt"
+  bondPrep: 20000,      // "from | the", "of | records"
+  bondMedium: 900,      // avoid: "of | the", "and | then", "I | am"
+  bondName: 1500,       // two Capitalised words mid-sentence
+  goodBreakSentence: -150, // breaking after . ! ? is good
+  goodBreakClause: -60,    // breaking after , ; :
+  ragBand: 0,              // % short of the edge that costs nothing (a visible, natural rag)
+  trackAbs: [-20, 20],     // InDesign letter tracking (1/1000 em) always stays inside this range
+  trackSlack: 4,           // ...give or take this much when the measured correction needs it
+  hyphenPenalty: 30000,    // breaking a word at a hyphenation point (adj.hy): only to close a real hole
+  hyphenLadder: 1000000,   // two hyphenated lines in a row: never
+  spacingContrast: 0       // per % of the measure the spacing change swings between neighbouring lines (0 = off)
+};
+
+// words after which a break splits a phrase
+RAG.strongAfter = ' a an the my your his her its our their this these those every each no mr mrs ms dr st mt vs p pp no. fig ';
+RAG.prepAfter = ' of to in on at by for with from into onto upon about over under than via per like ';
+RAG.mediumAfter = ' and or but nor as if so i we you he she it they is am are was were be been not very more most such ';
+
+RAG.clean = function (w) {
+  // lower-case, strip surrounding quotes and brackets
+  var s = w.toLowerCase();
+  s = s.replace(/^[\(\[\"\'\u2018\u201C]+/, '');
+  s = s.replace(/[\)\]\"\'\u2019\u201D]+$/, '');
+  return s;
+};
+
+RAG.isNumber = function (w) { return /^[\(\$\u00A3\u20AC]?[0-9][0-9.,:\/%]*$/.test(w); };
+RAG.isCap = function (w) { return /^[\"\'\u2018\u201C\(]?[A-Z]/.test(w); };
+RAG.endsSentence = function (w) { return /[.!?][\"\'\u2019\u201D\)]?$/.test(w); };
+RAG.endsClause = function (w) { return /[,;:][\"\'\u2019\u201D\)]?$/.test(w); };
+RAG.isDash = function (w) { return /^[\u2013\u2014\-]/.test(w); };
+
+// penalty for breaking the line after token i (between words[i] and words[i+1])
+RAG.breakPenalty = function (words, i) {
+  var o = RAG.opts, w = words[i], nx = words[i + 1];
+  if (nx === undefined) return 0;
+  var c = RAG.clean(w);
+  var hasPunct = /[,;:.!?]$/.test(c);
+  if (RAG.isDash(nx)) return o.bondStrong;                  // never start a line with a dash
+  if (!hasPunct && RAG.strongAfter.indexOf(' ' + c + ' ') >= 0) return o.bondStrong;
+  if (/^(mr|mrs|ms|dr|st|mt|no|p|pp|fig)\.$/.test(c)) return o.bondStrong;
+  if (RAG.isNumber(w) && !hasPunct) return o.bondStrong;     // "12 pt", "1839 painting"
+  if (w.length === 1 && /[A-Za-z&]/.test(w)) return o.bondStrong; // any lone letter / ampersand
+  if (!hasPunct && RAG.prepAfter.indexOf(' ' + c + ' ') >= 0) return o.bondPrep;
+  if (!hasPunct && RAG.mediumAfter.indexOf(' ' + c + ' ') >= 0) return o.bondMedium;
+  if (RAG.endsSentence(w)) return o.goodBreakSentence;
+  if (RAG.endsClause(w)) return o.goodBreakClause;
+  if (i > 0 && RAG.isCap(w) && RAG.isCap(nx) && !RAG.endsSentence(words[i - 1])) return o.bondName;
+  return 0;
+};
+
+// words:   array of strings
+// widths:  width of each word (pt)
+// spaces:  width of the space after each word (pt)
+// hard:    hard[i] true = user forced line break after word i (must break)
+// nobreak: nobreak[i] true = the space after word i is No Break (never break)
+// measure: available line width (pt); firstIndent: extra indent on line 1
+// adj (optional): per-line fitting, so every line can be nudged toward the edge
+//   { intensity: 0..1, em: font size, chars: [chars per word],
+//     words: true/false (word spacing), letters: true/false (tracking) }
+// returns { breaks: [word index after which to break], lines: [[start,end)...], cost,
+//           fit: [{ L, Leff, ws, ls }] per line: ws = extra px per space, ls = extra px per char }
+RAG.fit = {
+  // word gaps barely move at any intensity: uneven gaps are what make rivers
+  wordMin: -0.1, wordMax: 0.06,     // fraction of a normal space
+  // tracking spreads evenly over every letter, so it carries the fitting
+  trackMin: -0.02, trackMax: 0.008,  // em per character at intensity 0.7
+  perfectTrackMin: -0.022,           // at intensity 1
+  perfectTrackMax: 0.018,
+  target: 0.995,                    // widest rectangle tried: 99.5% of the measure
+  tightenCost: 1,                   // cost per % a line is tightened (reads calm)
+  loosenCost: 12,                   // loosening shows: much dearer, so it tightens first
+  narrowCost: 0.25,                 // per line, per (% narrower than the box)^2
+  narrowCost: 4000,                 // per line, per % the rectangle sits inside the column: fill the column
+  minRect: 0.93,                    // never make the rectangle narrower than 93% of the box (keep the column)
+  missCost: 6000,                   // at intensity 1: per % a line still falls short of the edge (a hole in the rectangle)
+  prepYield: 0.9,                   // at intensity 1: "for | a" bonds cost 90% less, so the rectangle beats them (articles never yield)
+  // strong: the near-rectangle look (word gaps -25%..+60%, tracking -0.035..+0.02em), used whatever the intensity
+  strong: false,
+  strongCaps: { wMin: -0.25, wMax: 0.6, tMin: -0.035, tMax: 0.02 },
+  // book: a natural rag kept close to the edge (use with opts.ragBand ~3): never stretched all the way, so it never reads justified
+  book: false,
+  bookCaps: { wMin: -0.1, wMax: 0.08, tMin: -0.025, tMax: 0.015 }
+};
+// spacing budget at intensity I: 0..0.7 scales up to the subtle limits,
+// 0.7..1 lets tracking go a little further (never word gaps: no justified look, no rivers)
+RAG.caps = function (I) {
+  if (RAG.capsOverride) return RAG.capsOverride;
+  if (RAG.fit.book) return RAG.fit.bookCaps;
+  if (RAG.fit.strong) return RAG.fit.strongCaps;
+  var F = RAG.fit, base = Math.min(I, 0.7) / 0.7, extra = Math.max(0, I - 0.7) / 0.3;
+  return {
+    wMin: F.wordMin * base, wMax: F.wordMax * base,
+    tMin: F.trackMin * base + (F.perfectTrackMin - F.trackMin) * extra,
+    tMax: F.trackMax * base + (F.perfectTrackMax - F.trackMax) * extra
+  };
+};
+RAG.solve = function (words, widths, spaces, hard, nobreak, measure, firstIndent, adj) {
+  var o = RAG.opts, F = RAG.fit, n = words.length, i, j, k;
+  var I = adj && adj.intensity > 0 ? adj.intensity : 0;
+  var pc = [0];
+  for (i = 0; i < n; i++) pc.push(pc[i] + (adj && adj.chars ? adj.chars[i] : words[i].length));
+  if (n === 0) return { breaks: [], lines: [], cost: 0 };
+  // prefix sums: len(a,b) = words a..b-1 with spaces between
+  var pw = [0], ps = [0], hy = (adj && adj.hy) || [], hyW = (adj && adj.hyW) || 0, pg = [0];
+  for (i = 0; i < n; i++) { pw.push(pw[i] + widths[i]); ps.push(ps[i] + spaces[i]); pg.push(pg[i] + (hy[i] ? 0 : 1)); }
+  // hy[i]: the joint after token i is inside a word (no space); ending a line there adds a hyphen
+  function len(a, b) { return pw[b] - pw[a] + (ps[b - 1] - ps[a]) + (b < n && hy[b - 1] ? hyW : 0); }
+  function gapsIn(a, b) { return b - a > 1 ? pg[b - 1] - pg[a] : 0; }  // real word spaces on the line
+  var pen = [];
+  for (i = 0; i < n; i++) pen.push(hy[i] ? o.hyphenPenalty : RAG.breakPenalty(words, i));
+  // nextHard[a] = first index h >= a with hard[h]
+  var nextHard = [];
+  nextHard[n] = n;
+  for (i = n - 1; i >= 0; i--) nextHard[i] = hard[i] ? i : nextHard[i + 1];
+
+  function lineW(a) { return a === 0 ? measure - (firstIndent || 0) : measure; }
+  // how far a line may shrink / stretch, and where it lands
+  function range(a, b) {
+    if (!I) return [0, 0];
+    var sp = ps[b - 1] - ps[a], ch = pc[b] - pc[a] + gapsIn(a, b), em = adj.em || 0;
+    var useW = adj.words !== false, useL = adj.letters !== false;
+    var C = RAG.caps(I);
+    var shrink = (useW ? sp * -C.wMin : 0) + (useL ? ch * em * -C.tMin : 0);
+    var grow = (useW ? sp * C.wMax : 0) + (useL ? ch * em * C.tMax : 0);
+    return [shrink, grow];
+  }
+  // the rectangle every line is pulled toward (long lines tighten, short ones loosen)
+  var rect = (adj && adj.target) ? adj.target : F.target;
+  // a line lands at the rectangle edge if it can: long lines tighten down to it,
+  // short lines loosen a little toward it. Nothing may cross the edge.
+  function edgeOf(a) { var W = lineW(a); return I ? Math.min(W - o.safety, W * rect) : W - o.safety; }
+  function landed(a, b, isLast) {
+    var L = len(a, b), r = range(a, b), T = edgeOf(a);
+    if (L > T) return Math.max(L - r[0], T);
+    if (isLast) return L;
+    // inside the free band a line keeps its natural spacing; below it, loosen only up to the band
+    var Tb = T - (RAG.opts.ragBand || 0) / 100 * lineW(a);
+    return L >= Tb ? L : Math.min(Tb, L + r[1]);
+  }
+  function lineCost(a, b) {
+    // line holds words a..b-1, b == n or b-1 is a hard break => last-line rules
+    var W = lineW(a), L = len(a, b), T = edgeOf(a);
+    var isLast = (b === n) || hard[b - 1];
+    var Le = landed(a, b, isLast);
+    if (Le > T + 0.01 && b - a > 1) return null;              // crosses the edge even when tightened
+    var c = 0;
+    if (isLast) {
+      // a one-word last line; in rectangle mode it must still lose to a short line
+      if (b === n && n > 3 && gapsIn(a, b) === 0) c += o.lonelyWordPenalty * (I > 0.7 ? 1 + 5 * (I - 0.7) / 0.3 : 1);
+      if (b === n && n > 6 && L < o.lastMin * W) c += o.runtPenalty * (1 - L / (o.lastMin * W));
+    } else {
+      var pct = Math.max(0, (T - Le) / W * 100 - (o.ragBand || 0)); // the rag: how far short of the edge, past the free band
+      c += Math.pow(pct, o.shortPower) * o.shortScale;
+      var bp = pen[b - 1];
+      if (I > 0.7 && bp === o.bondPrep) bp *= 1 - F.prepYield * (I - 0.7) / 0.3;
+      c += nobreak[b - 1] ? 1e9 : bp;
+      if (I) c += Math.pow((1 - rect) * 100, 2) * F.narrowCost;
+      // above 70% the rectangle must be whole: a line that cannot reach the edge is a hole
+      if (I > 0.7 && pct > 0.05) c += pct * F.missCost * (I - 0.7) / 0.3;
+    }
+    var moved = (Le - L) / W * 100;
+    c += moved < 0 ? -moved * F.tightenCost : moved * F.loosenCost;
+    return c;
+  }
+
+  // DP over states (a,b): the line most recently set is words a..b-1
+  // best[b][a] = { cost, prev: a' (start of the line before), L }
+  var best = [];
+  for (i = 0; i <= n; i++) best.push({});
+  // first lines
+  var lim = nextHard[0];
+  for (b = 1; b <= n; b++) {
+    if (b - 1 > lim) break;
+    var c0 = lineCost(0, b);
+    if (c0 === null) { if (b > 1) break; else continue; }
+    var L0 = landed(0, b, b === n || hard[b - 1]);
+    best[b][0] = { cost: c0, prev: -1, L: L0, m: (L0 - len(0, b)) / measure * 100 };
+  }
+  var b, a, key;
+  for (b = 1; b < n; b++) {
+    for (key in best[b]) {
+      a = +key;
+      var st = best[b][a];
+      var lim2 = nextHard[b];
+      for (k = b + 1; k <= n; k++) {
+        if (k - 1 > lim2) break;
+        var lc = lineCost(b, k);
+        if (lc === null) { if (k > b + 1) break; else continue; }
+        var Lk = landed(b, k, k === n || hard[k - 1]), total = st.cost + lc;
+        // staircase / wedge: three non-final lines stepping the same direction
+        var isLastK = (k === n) || hard[k - 1];
+        if (st.prev >= 0 && !isLastK && !hard[b - 1]) {
+          var Lp = best[a][st.prev].L, W = measure;
+          var d1 = (st.L - Lp) / W, d2 = (Lk - st.L) / W;
+          if ((d1 > o.stairStep && d2 > o.stairStep) || (d1 < -o.stairStep && d2 < -o.stairStep)) total += o.stairPenalty;
+        }
+        if (hy[b - 1] && hy[k - 1] && k < n) total += o.hyphenLadder;
+        var mk = (Lk - len(b, k)) / measure * 100;
+        if (o.spacingContrast && !isLastK && st.m * mk < 0) total += Math.abs(mk - st.m) * o.spacingContrast;
+        var cur = best[k][b];
+        if (!cur || total < cur.cost) best[k][b] = { cost: total, prev: a, L: Lk, m: mk };
+      }
+    }
+  }
+  // pick the best final state
+  var bestA = -1, bestC = Infinity;
+  for (key in best[n]) { if (best[n][key].cost < bestC) { bestC = best[n][key].cost; bestA = +key; } }
+  if (bestA < 0) return null;
+  var lines = [], end = n, start = bestA;
+  while (start >= 0) {
+    lines.unshift([start, end]);
+    var p = best[end][start].prev;
+    end = start; start = p;
+  }
+  var breaks = [];
+  for (i = 0; i < lines.length - 1; i++) {
+    var e = lines[i][1] - 1;
+    if (!hard[e]) breaks.push(e);
+  }
+  // per-line spacing that realises each landed length: word spacing first, then tracking
+  var fit = [];
+  for (i = 0; i < lines.length; i++) {
+    var la = lines[i][0], lb = lines[i][1], isL = (lb === n) || hard[lb - 1];
+    var Ln = len(la, lb), Le2 = landed(la, lb, isL), d = Le2 - Ln, ws = 0, ls = 0;
+    if (I && Math.abs(d) > 0.01) {
+      // split the change between word gaps and letters in proportion to what each can give
+      var gaps = gapsIn(la, lb), sp2 = ps[lb - 1] - ps[la], ch2 = pc[lb] - pc[la] + gaps, C2 = RAG.caps(I);
+      var wCap = adj.words !== false && gaps > 0 ? sp2 * (d > 0 ? C2.wMax : -C2.wMin) : 0;
+      var lCap = adj.letters !== false && ch2 > 0 ? ch2 * (adj.em || 0) * (d > 0 ? C2.tMax : -C2.tMin) : 0;
+      var share = (wCap + lCap) > 0 ? wCap / (wCap + lCap) : 0;
+      var dw = d * share;
+      ws = gaps > 0 ? dw / gaps : 0;
+      ls = ch2 > 0 && lCap > 0 ? (d - dw) / ch2 : 0;
+    }
+    fit.push({ L: Ln, Leff: Ln + ws * gapsIn(la, lb) + ls * (pc[lb] - pc[la] + gapsIn(la, lb)), ws: ws, ls: ls, hy: lb < n && !!hy[lb - 1] });
+  }
+  return { breaks: breaks, lines: lines, cost: bestC, fit: fit };
+};
+
+// try rectangle widths from minRect to target and keep the cheapest paragraph
+RAG.solveFit = function (words, widths, spaces, hard, nobreak, measure, firstIndent, adj) {
+  if (!adj || !(adj.intensity > 0)) return RAG.solve(words, widths, spaces, hard, nobreak, measure, firstIndent, adj);
+  var best = null, F = RAG.fit;
+  for (var t = F.target; t >= F.minRect - 1e-9; t -= 0.01) {
+    var a2 = {}; for (var k in adj) a2[k] = adj[k];
+    a2.target = t;
+    var r = RAG.solve(words, widths, spaces, hard, nobreak, measure, firstIndent, a2);
+    if (r && (!best || r.cost < best.cost)) { best = r; best.rect = t; }
+  }
+  return best;
+};
+
+// ---- word swaps: same meaning, different length ----------------------------
+RAG.swapPairs = [
+  ['do not', "don't"], ['does not', "doesn't"], ['did not', "didn't"], ['is not', "isn't"],
+  ['are not', "aren't"], ['was not', "wasn't"], ['were not', "weren't"], ['cannot', "can't"],
+  ['will not', "won't"], ['would not', "wouldn't"], ['could not', "couldn't"], ['should not', "shouldn't"],
+  ['has not', "hasn't"], ['have not', "haven't"], ['it is', "it's"], ['that is', "that's"],
+  ['there is', "there's"], ['we are', "we're"], ['they are', "they're"], ['you are', "you're"],
+  ['I am', "I'm"], ['I will', "I'll"], ['we will', "we'll"], ['let us', "let's"],
+  ['toward', 'towards'], ['among', 'amongst'], ['per cent', 'percent'], ['and so on', 'etc.']
+];
+RAG.swapCost = 400; // a change must buy at least this much rag improvement
+
+// all single swaps available in a word list: [{at, len, repl: [words], from, to}]
+RAG.swapOptions = function (words) {
+  var out = [], i, p, dir;
+  function norm(w) { return w.toLowerCase().replace(/[\u2018\u2019]/g, "'"); }
+  for (i = 0; i < words.length; i++) {
+    for (p = 0; p < RAG.swapPairs.length; p++) {
+      for (dir = 0; dir < 2; dir++) {
+        var from = RAG.swapPairs[p][dir].split(' '), to = RAG.swapPairs[p][1 - dir];
+        if (i + from.length > words.length) continue;
+        var ok = true, tail = '';
+        for (var k = 0; k < from.length && ok; k++) {
+          var w = words[i + k], last = k === from.length - 1;
+          var m = last ? /^(.*?)([,.;:!?\u2019\u201D\"\)]*)$/.exec(w) : null;
+          var core = last ? m[1] : w;
+          if (norm(core) !== norm(from[k])) ok = false;
+          if (last) tail = m[2];
+        }
+        if (!ok) continue;
+        var repl = to.split(' ');
+        if (/^[A-Z]/.test(words[i]) && !/^I\b/.test(to)) repl[0] = repl[0].charAt(0).toUpperCase() + repl[0].substring(1);
+        if (/\u2019/.test(words.slice(i, i + from.length).join(' ')) || /\u2019/.test(words.join(' '))) {
+          for (var r2 = 0; r2 < repl.length; r2++) repl[r2] = repl[r2].replace(/'/g, '\u2019');
+        }
+        repl[repl.length - 1] += tail;
+        out.push({ at: i, len: from.length, repl: repl, from: words.slice(i, i + from.length).join(' '), to: repl.join(' ') });
+      }
+    }
+  }
+  return out;
+};
+
+// greedy: apply the swap that lowers the cost most, up to maxSwaps.
+// score(words) must return a cost (lower is better) or null.
+RAG.improveWords = function (words, score, maxSwaps, skip) {
+  var cur = words.slice(0), base = score(cur), changes = [];
+  if (base === null) return { words: cur, changes: changes };
+  for (var round = 0; round < (maxSwaps || 3); round++) {
+    var opts = RAG.swapOptions(cur), best = null, bestC = base - RAG.swapCost;
+    for (var i = 0; i < opts.length; i++) {
+      if (skip && skip[opts[i].from + '>' + opts[i].to]) continue;
+      var w = cur.slice(0, opts[i].at).concat(opts[i].repl, cur.slice(opts[i].at + opts[i].len));
+      var c = score(w);
+      if (c !== null && c < bestC) { bestC = c; best = { o: opts[i], w: w }; }
+    }
+    if (!best) break;
+    changes.push({ from: best.o.from, to: best.o.to, gain: Math.round(base - bestC) });
+    cur = best.w; base = bestC;
+  }
+  return { words: cur, changes: changes };
+};
+
+// ---- levels of refinement ---------------------------------------------------
+// Shared by the InDesign script, the browser (good rag) and the agent skill.
+// Starting points, not rules. Each one changes the optimisation itself:
+//   track:  how far tracking may move from the text's own, +- (InDesign units, 1/1000 em)
+//   words:  word space budget when word spacing is allowed (fraction of a normal space)
+//   band:   % short of the edge a line may sit at no cost (how much natural rag is kept)
+//   shortScale: how hard a short line is punished; intensity: > 0.7 asks for a whole rectangle
+//   loosen: share of the allowance a short line may open up by (designers mostly tighten to pull a word up)
+//   loosenCost: what opening a line up costs; contrast: cost of neighbouring lines swinging tight / loose
+// Least intervention: lines inside the band keep their natural spacing, tightening is cheap
+// and loosening is dear (RAG.fit.tightenCost / loosenCost), and nothing goes past the allowance.
+RAG.levels = {
+  natural:    { track: 5,  words: [-0.03, 0.02], band: 6, shortScale: 0.15, intensity: 0.5, loosen: 0,   loosenCost: 12, contrast: 0 },
+  refined:    { track: 10, words: [-0.06, 0.04], band: 3, shortScale: 0.4,  intensity: 0.7, loosen: 0.3, loosenCost: 40, contrast: 150 },
+  meticulous: { track: 20, words: [-0.1, 0.06],  band: 1, shortScale: 0.6,  intensity: 1,   loosen: 0.6, loosenCost: 12, contrast: 150 }
+};
+// set the core up for a level. o: { track: +-units, wordSpacing: true/false }.
+// returns the adj fields for RAG.solve / solveFit plus restore(), which puts the core back.
+RAG.useLevel = function (name, o) {
+  var L = RAG.levels[name] || RAG.levels.refined, k, saved = {};
+  o = o || {};
+  var track = o.track !== undefined && o.track !== null ? Math.max(0, +o.track) : L.track;
+  var words = o.wordSpacing !== false;
+  var space = o.space !== undefined && o.space !== null ? Math.max(0, +o.space) / 100 : -L.words[0];
+  if (!(space > 0)) words = false;
+  for (k in RAG.opts) saved[k] = RAG.opts[k];
+  var savedCaps = RAG.capsOverride, savedLoosen = RAG.fit.loosenCost;
+  RAG.fit.loosenCost = L.loosenCost;
+  RAG.opts.spacingContrast = L.contrast;
+  RAG.opts.ragBand = L.band;
+  RAG.opts.lastMin = 0.3;           // a final line under 30% of the measure reads as a runt
+  RAG.opts.runtPenalty = 5000;
+  RAG.opts.shortScale = L.shortScale;
+  RAG.opts.trackAbs = [-track, Math.round(track * L.loosen)];
+  RAG.opts.trackSlack = 0;
+  RAG.capsOverride = { wMin: words ? -space : 0, wMax: words ? space * (L.words[1] / -L.words[0]) * L.loosen : 0, tMin: -track / 1000, tMax: track / 1000 * L.loosen };
+  return {
+    level: L, track: track,
+    intensity: (track > 0 || words) ? L.intensity : 0,
+    words: words, letters: track > 0,
+    restore: function () { for (var k2 in saved) RAG.opts[k2] = saved[k2]; RAG.capsOverride = savedCaps; RAG.fit.loosenCost = savedLoosen; }
+  };
+};
+
+if (typeof module !== 'undefined') module.exports = RAG;

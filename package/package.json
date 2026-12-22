@@ -1,0 +1,58 @@
+{
+  "name": "good-rag",
+  "version": "0.4.3",
+  "description": "Marks poor rags and widows on your localhost in red pen, and fixes them. Close to a rectangle, never justified.",
+  "keywords": [
+    "typography",
+    "rag",
+    "line-breaks",
+    "text",
+    "react",
+    "design"
+  ],
+  "homepage": "https://goodrag.design",
+  "author": "Jean Chen (https://jeanxcrj.com)",
+  "main": "goodrag.js",
+  "exports": {
+    ".": "./goodrag.js",
+    "./dev": {
+      "types": "./dev.d.ts",
+      "default": "./dev.mjs"
+    },
+    "./react": {
+      "types": "./react.d.ts",
+      "default": "./react.mjs"
+    }
+  },
+  "files": [
+    "cli.mjs",
+    "serve.mjs",
+    "goodrag.js",
+    "dev.mjs",
+    "dev.d.ts",
+    "react.mjs",
+    "react.d.ts",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": ">=17"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "sideEffects": true,
+  "license": "MIT",
+  "bin": {
+    "good-rag": "cli.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeanxcrj/good-rag.git"
+  },
+  "bugs": "https://github.com/jeanxcrj/good-rag/issues"
+}

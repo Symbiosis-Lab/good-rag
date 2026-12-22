@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Good Rag",
+  "version": "0.2.0",
+  "description": "Spots poor rags and widows on any page, marks them in red pen, and fixes them: close to a rectangle, never justified.",
+  "action": {
+    "default_title": "Good Rag",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "contextMenus"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "optional_host_permissions": [
+    "*://*/*"
+  ]
+}
