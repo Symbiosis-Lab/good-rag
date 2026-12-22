@@ -109,6 +109,12 @@ No dependencies. Edit `src/`, then run `sh build.sh`; the two `goodrag.js` files
 
 **Known limit:** paragraphs with a drop cap are often left as they are.
 
-Made by [Jean Chen](https://jeanxcrj.com). Hyphenation patterns: Liang's TeX patterns for US English. The pen lettering is Red Pen Notes, also by Jean.
+## Who made this
+
+Good Rag is designed and benchmarked by [Jean Chen](https://jeanxcrj.com). Jean is a designer, not a developer: she decides what a good rag looks like and tests the results against it. All of the code is written by Claude, Anthropic's AI model, and reviewed by some of her developer friends.
+
+If you read the code and see something that could be better, issues and pull requests are very welcome.
+
+Hyphenation patterns: Liang's TeX patterns for US English. The pen lettering is Red Pen Notes, also by Jean.
 
 MIT License.
