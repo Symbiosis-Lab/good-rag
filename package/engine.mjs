@@ -794,6 +794,8 @@ var GoodRagEngine = (function () {
   var WORD = /[^ \t\n\r\f\v\u1680\u2000-\u2006\u2008-\u200a\u205f]+/g;
   // tracking pulls joined letters apart
   var JOINED = /[\u0980-\u09ff\u{1e900}-\u{1e95f}\u0600-\u06ff\u0700-\u074f\u0750-\u077f\u07c0-\u07ff\u08a0-\u08ff\u0900-\u09ff\u0a00-\u0a7f\u1800-\u18af\ufb50-\ufdff\ufe70-\ufefc]/u;
+  // a note's marker stays with the word it follows: superscript figures, and circled or bracketed ones after a character
+  var NOTE = /[\u00b2\u00b3\u00b9\u2070-\u209c]/, RING = /[\u2460-\u249b\u24ea-\u24ff\u2776-\u2793\u3220-\u3229\u3280-\u3289]/;
   var segs = {};
   function wordEnds(w, lang) {
     if (typeof Intl === 'undefined' || !Intl.Segmenter) return null;
@@ -802,7 +804,7 @@ var GoodRagEngine = (function () {
     for (var x of segs[k].segment(w)) at[x.index] = true;
     return at;
   }
-  // where a run without spaces may break: [offset, 1 between words | 2 inside a word | 3, 4 after the hyphen of a compound]
+  // where a run without spaces may break: [offset, 1 between words | 1.5 inside a word | 2 between a number and what it counts | 3, 4 after the hyphen of a compound]
   function joints(w, lang) {
     var out = [], m, at = /\p{L}[-\u2010](?=\p{L})/gu;
     // "one-click" may break after its own hyphen, as it does in any browser. 4: a stub of one or two letters ("in-person")
@@ -817,11 +819,18 @@ var GoodRagEngine = (function () {
     var ends = wordEnds(w, lang), ch = Array.from(w), off = 0;
     for (var i = 1; i < ch.length; i++) {
       var p = ch[i - 1], q = ch[i]; off += p.length;
-      if (NOSTART.test(q) || NOEND.test(p) || /[\u200d\u2060\u00a0\u202f\ufeff]/.test(p + q)) continue;
-      if (CJ.test(p) || CJ.test(q)) out.push([off, /\d/.test(p) || (ends && !ends[off]) || LEANS.test(p) || TRAILS.test(q) || KANA.test(p + q) ? 2 : 1]);       // a number stays with what it counts
+      if (NOSTART.test(q) || NOEND.test(p) || NOTE.test(q) || (RING.test(q) && /\p{L}/u.test(p)) || /[\u200d\u2060\u00a0\u202f\ufeff]/.test(p + q)) continue;
+      if (CJ.test(p) || CJ.test(q)) out.push([off, /\d/.test(p) ? 2 : (ends && !ends[off]) || LEANS.test(p) || TRAILS.test(q) || KANA.test(p + q) ? 1.5 : 1]);       // a number stays with what it counts
       else if ((SEA.test(p) || SEA.test(q)) && ends && ends[off]) out.push([off, 1]);
     }
     return out;
+  }
+  /* Mostly Chinese or Japanese: square characters fill a line by themselves, so the edge should be as even as it can be.
+     A few words of English among them do not change that; a few Chinese words in an English paragraph do not start it. */
+  function square(text) {
+    var cj = 0, other = 0;
+    for (var c of text) if (/[\p{L}\p{N}]/u.test(c)) { if (CJ.test(c)) cj++; else other++; }
+    return cj * 2 > other;                                        // a square is about as wide as two letters
   }
   // how much text there is, in words: about two Chinese characters make one
   function wordCount(text) {
@@ -970,7 +979,10 @@ var GoodRagEngine = (function () {
      FINE stopping places per step give the lines room to ease into each other.
      Never justified: each line may stop at the edge or a few small steps inside it, and two neighbours
      (the last line too) that would end closer than one step pay FLUSH, more than any phrase or dent worth keeping.
-     A Chinese or Japanese word split in two pays INWORD: only when nothing else will do.
+     Chinese and Japanese are the exception (tk.square): their characters are all one width, so a stepped edge looks like
+     saw teeth. No FLUSH there: the lines may all end together.
+     They break between any two characters, in headlines too: a whole word is not worth a notch in the edge.
+     Only a number split from what it counts pays INWORD, and a word of theirs inside another language's paragraph.
      A compound broken after its own hyphen pays COMPOUND, twice that for a stub: worth it only to close a real hole.
      A Hindi or Urdu line starting with a word that belongs to the one before pays PARTED: almost never.
      only (optional): the line ends allowed, when the breaks are already decided.
@@ -978,7 +990,7 @@ var GoodRagEngine = (function () {
   var STEP = 0.4, FLUSH = 150, REACH = 4, DEEP = 1200, PAIR = 400, SWING = 600, EASY = 0.5, FINE = 2, COMPOUND = 200, INWORD = 400, PARTED = 1500, EDGES = 16;                                    // the step is in ems: enough to see, too little to look ragged
   var asked = new Map();
   function even(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, pick) {
-    var key = JSON.stringify([tk.pieces, tk.whole, tk.hy, tk.gl, tk.lang, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, RAG.capsOverride, RAG.opts, RAG.strongAfter, RAG.prepAfter, RAG.mediumAfter]);
+    var key = JSON.stringify([tk.pieces, tk.whole, tk.hy, tk.gl, tk.lang, tk.square, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, RAG.capsOverride, RAG.opts, RAG.strongAfter, RAG.prepAfter, RAG.mediumAfter]);
     var found = asked.get(key);
     if (!found) { found = search(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only); if (asked.size > 120) asked.delete(asked.keys().next().value); }
     else asked.delete(key);
@@ -998,8 +1010,9 @@ var GoodRagEngine = (function () {
       pw.push(pw[i] + widths[i]); ps.push(ps[i] + spaces[i]); pc.push(pc[i] + chars[i]); pg.push(pg[i] + (tk.hy[i] || tk.gl[i] ? 0 : 1));
       var bp = i < n - 1 && !hard[i] && !tk.hy[i] && !tk.gl[i] ? RAG.breakPenalty(tk.whole, i) : 0, o = RAG.opts;
       if (i < n - 1 && !hard[i] && ENUM.test(tk.whole[i])) { bond.push(K.strong * 4); continue; }      // "1." stays with what it numbers
+      if (tk.square && i < n - 1 && !hard[i] && !tk.gl[i] && /\d$/.test(tk.pieces[i]) && CJ.test(tk.pieces[i + 1].charAt(0))) { bond.push(PARTED * 4); continue; }      // "3.5 米": a number and its unit, with a space between
       if (i < n - 1 && !hard[i] && !tk.hy[i] && !tk.gl[i] && follows(tk.whole, i, tk.lang)) { bond.push(PARTED); continue; }
-      bond.push(tk.hy[i] ? 12 : tk.gl[i] ? (tk.gl[i] > 2 ? COMPOUND * (tk.gl[i] - 2) : tk.gl[i] > 1 ? INWORD : 0) : bp >= o.bondStrong ? K.strong : bp >= o.bondPrep ? K.prep : bp >= o.bondName ? K.name : bp > 0 ? K.medium : 0);
+      bond.push(tk.hy[i] ? 12 : tk.gl[i] ? (tk.gl[i] > 2 ? COMPOUND * (tk.gl[i] - 2) : tk.gl[i] > 1 && (tk.gl[i] === 2 || !tk.square) ? INWORD : 0) : bp >= o.bondStrong ? K.strong : bp >= o.bondPrep ? K.prep : bp >= o.bondName ? K.name : bp > 0 ? K.medium : 0);
     }
     var room = measure - RAG.opts.safety, best = null, costs = [], ends = [];
     // a line that stops short: small misses hardly show, a dent past 4% does
@@ -1024,6 +1037,26 @@ var GoodRagEngine = (function () {
       if (b < n && last && a > 0 && !hard[a - 1] && single(a, b)) q.cost += 9000;    // a list item, or text before a set line break, has a last line too
       if (b === n && n > 3) q.cost += (single(a, b) ? 9000 : 0) + (L < 0.25 * measure ? 60 : 0);
       return q;
+    }
+    /* Chinese and Japanese fill their lines by themselves. The lines as they fall, unless something is really wrong with
+       them: a line more than a character short of the longest (a long Latin word moved down), a number parted from its unit,
+       a note parted from its word, or a last line of one character. Null then, and the search below sets the paragraph. */
+    function asItFalls() {
+      var node = { c: 0, t: null, prev: null }, lo = Infinity, hi = 0, a = 0, b, q, next;
+      while (a < n) {
+        for (b = a + 1, q = line(a, b, measure, 0); b < n && !hard[b - 1]; b++) { next = line(a, b + 1, measure, 0); if (!next || next.over || next.L > (a ? measure : measure - (indent || 0)) + 0.01) break; q = next; }
+        if (!q || q.over || (b < n && !hard[b - 1] && bond[b - 1] >= INWORD)) return null;
+        q.u = q.ws = q.ls = q.t = 0; q.Leff = q.L; q.d = (a ? measure : measure - (indent || 0)) - q.L;
+        if (!q.last) { lo = Math.min(lo, q.L + (a ? 0 : indent || 0)); hi = Math.max(hi, q.L + (a ? 0 : indent || 0)); }
+        else if (a > 0 && (tk.pieces.slice(a, b).join('').match(/[\p{L}\p{N}]/gu) || []).length < 2) return null;
+        node = { c: 0, t: 0, prev: node, a: a, b: b, q: q }; a = b;
+      }
+      return hi - lo > adj.em * 1.1 ? null : node;
+    }
+    var falls = tk.square && !only ? asItFalls() : null;
+    if (falls) {
+      for (var g = 0; g <= EDGES; g++) { ends[g] = Object.assign({}, falls, { e: g }); costs[g] = g * g * 1.5; }      // its column may agree on any edge: its lines stay
+      return { best: ends[0], ends: ends, costs: costs };
     }
     for (var e = 0; e <= EDGES; e++) {
       var edge = room - measure * e * 0.01, at = [], done = null;
@@ -1050,8 +1083,8 @@ var GoodRagEngine = (function () {
               if (s.q) {
                 var near = Math.abs(s.q.d - q.d);
                 var both = Math.min(s.q.d, q.last ? 0 : q.d) / adj.em - 0.8; if (both > 0 && !s.q.last) c += PAIR * Math.min(1, both * 2.5);
-                if (near < step - 0.5) c += FLUSH * (1 - near / step * 0.5);
-                if (s.prev.q && Math.abs(s.prev.q.d - q.d) < step / 2) c += 8;   // in, out, in, out is a pattern too
+                if (!tk.square && near < step - 0.5) c += FLUSH * (1 - near / step * 0.5);
+                if (!tk.square && s.prev.q && Math.abs(s.prev.q.d - q.d) < step / 2) c += 8;   // in, out, in, out is a pattern too
               }
               if (!top || c < top.c) top = { c: c, t: q.t, prev: s, a: a, b: b, q: q };
             }
@@ -1064,7 +1097,7 @@ var GoodRagEngine = (function () {
       if (done) done.e = e;
       costs.push(Infinity);
       if (!done) continue;
-      done.c += e * e * 1.5; if (!best || done.c < best.c) best = done;   // a narrower column costs a little
+      done.c += e * e * (tk.square ? 6 : 1.5); if (!best || done.c < best.c) best = done;   // a narrower column costs a little, and more where squares would fill it anyway
       ends[e] = done;
       // for the column: how far inside the edge its longest line stops, so the paragraph would look narrower than its neighbours
       var near = Infinity; for (var y = done; y && y.prev; y = y.prev) if (!y.q.last) near = Math.min(near, Math.max(0, y.q.d));
@@ -1094,8 +1127,8 @@ var GoodRagEngine = (function () {
     S = norm(S);
     var lang = langOf(el);
     if (lang && lang !== 'en') S.hyph = false;                    // the hyphenation patterns are English
-    if (JOINED.test(text)) S.track = 0;
-    var tk = tokens(text, S, lang), n = tk.pieces.length; tk.lang = lang;
+    if (JOINED.test(text) || square(text)) S.track = 0;          // square characters keep their grid: no spacing between them
+    var tk = tokens(text, S, lang), n = tk.pieces.length; tk.lang = lang; tk.square = square(text);
     if (n < 2) return null;
     var me = AR._measure(tk.pieces, f), hyW = AR._measure(['-'], f).widths[0];
     if (f.icons && f.icons.length) {                              // an icon belongs to the word it touches

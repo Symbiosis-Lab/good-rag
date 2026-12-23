@@ -1,7 +1,7 @@
 // import 'good-rag/dev'
 // On your own machine: checks the page you are building and marks poor rags and widows in red pen.
 // Anywhere else it does nothing, and the tool itself is never downloaded.
-const VERSION = '0.4.4'      // written by web/build.sh
+const VERSION = '0.4.5'      // written by web/build.sh
 const here = typeof window !== 'undefined' ? location.hostname : ''
 const local = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.(localhost|local|test)$/.test(here)
 

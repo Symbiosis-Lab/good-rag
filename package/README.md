@@ -91,12 +91,12 @@ All optional. For example, `<p data-good-rag='{"track":10}'>` keeps the tracking
 | `softBreaks` | `true`, `false` | move words to the next line |
 | `hyph` | `true`, `false` | English hyphenation, only to close a real gap, never on capitalised words |
 
-Neighbouring lines always aim to end at visibly different points, so a paragraph reads as a right rag, never as justified.
+Neighbouring lines always aim to end at visibly different points, so a paragraph reads as a right rag, never as justified. Chinese and Japanese are the exception, below.
 
 Lists are never marked or changed by Fix all: `li`, `dl`, and lists typed as lines that start with a number or a bullet. Click one to set it anyway. Every item still starts on its own line.
 
 ## Languages
 
-Checked in more than 50 languages, at 31 column widths each for most of them: no text changed, nothing past the column. It works with languages that put spaces between words, and with Chinese, Japanese, Thai, Lao, Khmer, Burmese and Tibetan, which do not. Small words stay with the word they belong to in about 40 languages, such as "в" in Russian, "z" in Polish and "la" in French. No native speaker has reviewed the rules yet; corrections are welcome. Set `lang` on the page or the paragraph so the right rules are used. Chinese and Japanese lines never start with a closing mark or end with an opening one. Right-to-left text is ragged on the left. Arabic letters are never tracked. Hyphenation is English only.
+Checked in more than 50 languages, at 31 column widths each for most of them: no text changed, nothing past the column. It works with languages that put spaces between words, and with Chinese, Japanese, Thai, Lao, Khmer, Burmese and Tibetan, which do not. Small words stay with the word they belong to in about 40 languages, such as "в" in Russian, "z" in Polish and "la" in French. No native speaker has reviewed the rules yet; corrections are welcome. Set `lang` on the page or the paragraph so the right rules are used. Chinese and Japanese characters are all one width, so their lines are left as they fall, nearly even. Good Rag steps in only when a long Latin word leaves a hole, one character is stranded on the last line, or a number is parted from its unit. Chinese and Japanese lines never start with a closing mark or end with an opening one. Right-to-left text is ragged on the left. Arabic letters are never tracked. Hyphenation is English only.
 
 Made by [Jean Chen](https://jeanxcrj.com). Hyphenation patterns: Liang's TeX patterns for US English.

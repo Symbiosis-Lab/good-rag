@@ -1,6 +1,6 @@
 {
   "name": "good-rag",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Good Rag is a typesetting tool for print and web. It marks awkward rags and short last lines (widows) in red, then adjusts line breaks, letter spacing, and word spacing within the limits you set.",
   "keywords": [
     "typography",
