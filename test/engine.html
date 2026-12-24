@@ -98,5 +98,23 @@
   const hand = [...p.querySelectorAll('.ar-hand')].map(s => s.textContent).join('');
   check(hand === 'crossed', 'Hand tracking landed on ' + JSON.stringify(hand));
   restore(p);
+  // without tracking, a paragraph can settle on an edge well inside its column; inset: 0 keeps it at the column's
+  p.innerHTML = 'It is obvious in the first place that Greek literature is the impersonal literature. Those few hundred years that separate John Paston from Plato, Norwich from Athens, make a chasm which the vast tide of European chatter can never succeed in crossing. When we read Chaucer, we are floated up to him insensibly on the current of our ancestors’ lives.';
+  p.style.font = '18px/31px sans-serif';
+  const beside = p.cloneNode(true);
+  p.after(beside);
+  const gap = (width, settings) => {
+    p.style.width = beside.style.width = width + 'px';
+    const most = Math.max(...[p, beside].flatMap(q => apply(q, { track: 0, ...settings }).widths));
+    restore(p); restore(beside);
+    return (width - most) / width * 100;
+  };
+  const free = [], held = [], capped = [];
+  for (let width = 300; width <= 700; width += 20) { free.push(gap(width)); held.push(gap(width, { inset: 0 })); capped.push(gap(width, { inset: 4 })); }
+  check(Math.max(...free) > 10, 'No width moved the edge in: ' + free.map(x => x.toFixed(1)));
+  // a line may still stop a few percent short, where its next word does not fit
+  check(Math.max(...held) < 7, 'inset 0 still moved the edge in: ' + held.map(x => x.toFixed(1)));
+  check(Math.max(...capped) < 10, 'inset 4 moved the edge in further: ' + capped.map(x => x.toFixed(1)));
+  beside.remove();
   result.textContent = 'Passed';
 </script>

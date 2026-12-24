@@ -90,6 +90,7 @@ All optional. For example, `<p data-good-rag='{"track":10}'>` keeps the tracking
 |---|---|---|
 | `track` | 0 to 20 | tracking limit, plus or minus, in 1/1000 em |
 | `space` | 0 to 20 | word spacing limit, plus or minus, in % |
+| `inset` | 0 to 16 | how far the column’s right edge may move in, in % of its width; 0 keeps it where your page puts it |
 | `softBreaks` | `true`, `false` | move words to the next line |
 | `hyph` | `true`, `false` | English hyphenation, only to close a real gap, never on capitalised words |
 
