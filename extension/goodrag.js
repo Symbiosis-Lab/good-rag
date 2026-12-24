@@ -1,4 +1,4 @@
-/* Good Rag | Auto Rag engine + panel | built 2026-12-22 | jeanxcrj */
+/* Good Rag | Auto Rag engine + panel | built 2026-12-24 | jeanxcrj */
 (function(){if(typeof window==='undefined'||window.GoodRag)return;
 // Auto Rag core: whole-paragraph line breaking for ragged (non-justified) text.
 // Plain ES3 so it runs in InDesign ExtendScript and in node for tests.
@@ -719,6 +719,7 @@ var GoodHyph = (function () {
      track        0..20   tracking allowance, +- InDesign units (1/1000 em). Default: the level's
      softBreaks   true    may move a word down with a soft line break
      wordSpacing  true    may adjust word spacing subtly
+     inset        0..16   how far the column's right edge may move in, % of its width. Default: 16
      hyph         false   may hyphenate (only to close a real hole, never capitalised words)
 
    The designer's process, as the solver runs it: it looks at every possible line break in the
@@ -729,7 +730,7 @@ var GoodHyph = (function () {
 */
 var GoodRagEngine = (function () {
   var AR = AutoRag;
-  var DEFAULTS = { level: 'meticulous', track: 20, softBreaks: true, wordSpacing: true, hyph: false, hand: [] };
+  var DEFAULTS = { level: 'meticulous', track: 20, softBreaks: true, wordSpacing: true, inset: 16, hyph: false, hand: [] };
   var LEVELS = ['natural', 'meticulous'];
 
   // "your | typeface" may break when the rag needs it, like "of | the": held at every level,
@@ -764,6 +765,7 @@ var GoodRagEngine = (function () {
     var o = defaultsFor(level);
     if (S.track !== undefined && S.track !== null) o.track = Math.max(0, Math.min(20, +S.track));
     if (S.space !== undefined && S.space !== null) o.space = Math.max(0, Math.min(20, +S.space));
+    var inset = parseFloat(S.inset); if (isFinite(inset)) o.inset = Math.max(0, Math.min(DEFAULTS.inset, Math.round(inset)));
     if (S.breaks && S.breaks.length) o.breaks = S.breaks.filter(function (x) { return x > 0; }).map(Math.round).sort(function (a, b) { return a - b; }).filter(function (x, i, a) { return !i || a[i - 1] !== x; });
     if (S.width > 0) { o.width = Math.round(+S.width); if (S.past) o.past = true; }   // past: it was dragged beyond its column on purpose
     if (o.breaks.length && S.at > 0) o.at = Math.round(+S.at);                         // the width its line breaks were placed at
@@ -985,8 +987,8 @@ var GoodRagEngine = (function () {
      A compound broken after its own hyphen pays COMPOUND, twice that for a stub: worth it only to close a real hole.
      A Hindi or Urdu line starting with a word that belongs to the one before pays PARTED: almost never.
      only (optional): the line ends allowed, when the breaks are already decided.
-     pick (optional): the edge to use, 0 to EDGES, when the whole column has agreed on one. */
-  var STEP = 0.4, FLUSH = 150, REACH = 4, DEEP = 1200, PAIR = 400, SWING = 600, EASY = 0.5, FINE = 2, COMPOUND = 200, INWORD = 400, PARTED = 1500, EDGES = 16;                                    // the step is in ems: enough to see, too little to look ragged
+     pick (optional): the edge to use, 0 to adj.inset, when the whole column has agreed on one. */
+  var STEP = 0.4, FLUSH = 150, REACH = 4, DEEP = 1200, PAIR = 400, SWING = 600, EASY = 0.5, FINE = 2, COMPOUND = 200, INWORD = 400, PARTED = 1500;                                    // the step is in ems: enough to see, too little to look ragged
   var asked = new Map();
   function even(tk, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, pick) {
     var key = JSON.stringify([tk.pieces, tk.whole, tk.hy, tk.gl, tk.lang, tk.square, widths, spaces, hard, chars, measure, indent, adj, hyW, K, only, RAG.capsOverride, RAG.opts, RAG.strongAfter, RAG.prepAfter, RAG.mediumAfter]);
@@ -1054,10 +1056,10 @@ var GoodRagEngine = (function () {
     }
     var falls = tk.square && !only ? asItFalls() : null;
     if (falls) {
-      for (var g = 0; g <= EDGES; g++) { ends[g] = Object.assign({}, falls, { e: g }); costs[g] = g * g * 1.5; }      // its column may agree on any edge: its lines stay
+      for (var g = 0; g <= adj.inset; g++) { ends[g] = Object.assign({}, falls, { e: g }); costs[g] = g * g * 1.5; }      // its column may agree on any edge: its lines stay
       return { best: ends[0], ends: ends, costs: costs };
     }
-    for (var e = 0; e <= EDGES; e++) {
+    for (var e = 0; e <= adj.inset; e++) {
       var edge = room - measure * e * 0.01, at = [], done = null;
       for (i = 0; i <= n; i++) at.push([]);
       at[0].push({ c: 0, t: null, prev: null });
@@ -1172,7 +1174,7 @@ var GoodRagEngine = (function () {
         var st = tk.after[t2] - tk.pieces[t2].length;
         if (!tk.hy[t2 - 1] && (S.breaks.indexOf(st) >= 0 || (f.ends && f.ends.some(function (e) { return e > tk.after[t2 - 1] && e <= st; })))) { hard[t2 - 1] = true; hardIdx.push(t2 - 1); }
       }
-      var adj = { intensity: lv.intensity, em: parseFloat(f.size), chars: chars, words: lv.words, letters: lv.letters, hy: tk.hy, hyW: hyW };
+      var adj = { intensity: lv.intensity, em: parseFloat(f.size), chars: chars, words: lv.words, letters: lv.letters, hy: tk.hy, hyW: hyW, inset: S.inset };
       var measure = f.width - (shrinkBy || 0);
       var r = S.softBreaks ? even(tk, me.widths, spaces, hard, chars, measure, f.indent, adj, hyW, EYE[S.level], null, f.pick) ||
                              RAG.solveFit(tk.whole, me.widths, spaces, hard, nb, measure, f.indent, adj)
@@ -1426,7 +1428,7 @@ var GoodRagEngine = (function () {
   }
   function agree(costs, peers) {
     var best = -1, low = Infinity;
-    for (var e = 0; e <= EDGES; e++) {
+    for (var e = 0; e < costs.length; e++) {                      // an edge past a neighbour's own inset sums to NaN: never the lowest
       var c = peers.reduce(function (s, q) { return s + q.__goodrag.plan.r.costs[e]; }, costs[e]);
       if (c < low) { low = c; best = e; }
     }
