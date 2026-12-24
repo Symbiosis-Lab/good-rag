@@ -1,6 +1,6 @@
 /* Good Rag engine for the browser: the Auto Rag core (rag-core) driven by a level of refinement,
    the same RAG.levels the InDesign script uses. Uses the runtime's canvas measuring, DOM
-   calibration, <br class="ar-br"> insertion and per-line tracking correction.
+   calibration, <span class="ar-br"> line ends and per-line tracking correction.
 
    settings (all optional):
      level        'natural' | 'meticulous'   (default meticulous)
@@ -492,9 +492,8 @@ var GoodRagEngine = (function () {
       var len = n.data.length;
       if (off <= pos + len && off > pos) {
         var rest = n.splitText(off - pos);
-        var hy = document.createElement('span'); hy.className = 'ar-hy'; hy.textContent = '-';
-        var br = document.createElement('br'); br.className = 'ar-br';
-        if (!bare) n.parentNode.insertBefore(hy, rest); n.parentNode.insertBefore(br, rest);
+        if (!bare) { var hy = document.createElement('span'); hy.className = 'ar-hy'; n.parentNode.insertBefore(hy, rest); }
+        n.parentNode.insertBefore(AR._lineEnd(el), rest);
         return;
       }
       pos += len;
@@ -529,7 +528,7 @@ var GoodRagEngine = (function () {
     (function walk(p) {
       for (var n = p.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3) out += keeps ? n.data : n.data.replace(/\s+/g, ' ');
-        else if (n.nodeName === 'BR') { if (!n.classList.contains('ar-br')) out += '\n'; }
+        else if (n.nodeName === 'BR') out += '\n';
         else if (n.nodeType === 1) { var b = /^(block|list-item|flex|grid)$/.test(getComputedStyle(n).display); if (b) out += '\n'; walk(n); if (b) out += '\n'; }
       }
     })(el);
@@ -560,8 +559,8 @@ var GoodRagEngine = (function () {
       }
       return mid ? kids : null;
     }
-    var brs = [].slice.call(el.querySelectorAll('br:not(.ar-br)')); if (!brs.length) return null;
-    var parts = ['']; (function walk(n) { for (n = n.firstChild; n; n = n.nextSibling) { if (n.nodeName === 'BR') { if (!n.classList.contains('ar-br')) parts.push(''); } else if (n.nodeType === 3) parts[parts.length - 1] += n.data; else walk(n); } })(el);
+    var brs = [].slice.call(el.querySelectorAll('br')); if (!brs.length) return null;
+    var parts = ['']; (function walk(n) { for (n = n.firstChild; n; n = n.nextSibling) { if (n.nodeName === 'BR') parts.push(''); else if (n.nodeType === 3) parts[parts.length - 1] += n.data; else walk(n); } })(el);
     for (i = 1; i < parts.length; i++) { if (!/\S/.test(parts[i]) && i < parts.length - 1) return null; if (runsOn(parts[i - 1], parts[i])) mid = true; }   // an empty line is a real gap
     return mid ? brs : null;
   }
@@ -579,7 +578,7 @@ var GoodRagEngine = (function () {
       for (var n = p.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3) { o.text += n.data; o.nodes.push(n); continue; }
         if (n.nodeType !== 1 || (n.classList && n.classList.contains('ar-hy'))) continue;
-        if (n.nodeName === 'BR') { if (!n.classList.contains('ar-br')) o.ends.push(n); continue; }
+        if (n.nodeName === 'BR') { o.ends.push(n); continue; }
         var k = extraKind(n);
         if (!k) { walk(n); continue; }
         o.extras.push({ n: n, kind: k });
@@ -922,7 +921,9 @@ var GoodRagEngine = (function () {
   function exportHTML(el) {
     var c = el.cloneNode(true);
     c.querySelectorAll('.ar-fit, .ar-hand').forEach(function (s) { s.removeAttribute('class'); });
-    return c.innerHTML.replace(/ class="ar-br"/g, '').replace(/<span class="ar-hy">-<\/span>/g, '-');
+    c.querySelectorAll('.ar-br').forEach(function (b) { b.parentNode.replaceChild(document.createElement('br'), b); });
+    c.querySelectorAll('.ar-hy').forEach(function (h) { h.parentNode.replaceChild(document.createTextNode('-'), h); });
+    return c.innerHTML;
   }
   function exportCSS(S) { return '/* Good Rag settings */\n' + JSON.stringify(norm(S), null, 2); }
 

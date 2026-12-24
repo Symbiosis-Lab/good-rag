@@ -1,7 +1,7 @@
 /* Auto Rag runtime for websites.
    <p data-autorag>...</p>  or  <p data-autorag="tight|balanced|phrases">
    Measures words in the element's real font, picks whole-paragraph breaks
-   (tight right edge, phrases kept together) and inserts <br class="ar-br">.
+   (tight right edge, phrases kept together) and ends lines with <span class="ar-br">, which adds no text.
    Re-runs on resize and when fonts load. Inline markup (links, em) is kept. */
 function createAutoRag(auto) {
   var PRESETS = {
@@ -79,28 +79,38 @@ function createAutoRag(auto) {
     return { words: words, after: after };
   }
 
-  /* Pages sometimes hide every <br> in a column (display:none below a width), which would glue the two words
-     at a Good Rag break together; and a page may carry its own rag breaks (.rag-br), which would double the lines. */
-  function guardStyle() {
-    if (document.getElementById('ar-guard')) return;
-    var st = document.createElement('style'); st.id = 'ar-guard';
-    st.textContent = 'br.ar-br{display:inline!important}:is(p,li,blockquote,figcaption,dd,dt,h1,h2,h3,h4,h5,h6):has(br.ar-br, .ar-fit) .rag-br{display:none!important}';
-    (document.head || document.documentElement).appendChild(st);
+  /* A line end is generated content, so copying and textContent read the words as written, the space included.
+     A page may also carry its own rag breaks (.rag-br), which would double the lines. */
+  var GUARD = '.ar-br,.ar-hy{display:inline!important;white-space:normal!important}' +
+    '.ar-br::after{content:"\\A"!important;white-space:pre!important}.ar-hy::after{content:"-"!important}' +
+    ':is(p,li,blockquote,figcaption,dd,dt,h1,h2,h3,h4,h5,h6):has(.ar-br, .ar-fit) .rag-br{display:none!important}';
+  function guardStyle(el) {
+    var root = el.getRootNode(), shadow = root.nodeType === 11, to = shadow ? root : document.head || document.documentElement;
+    if (to.querySelector('#ar-guard')) return;
+    var st = document.createElement('style'); st.id = 'ar-guard'; st.textContent = GUARD;
+    to.appendChild(st);
+    if (st.sheet) return;
+    var sheet = new CSSStyleSheet(), own = shadow ? root : document;     // a content security policy refused the <style>
+    sheet.replaceSync(GUARD);
+    own.adoptedStyleSheets = own.adoptedStyleSheets.concat(sheet);
   }
 
-  // replace the whitespace character at text offset `off` with a <br>
+  function lineEnd(el) {
+    guardStyle(el);
+    var br = document.createElement('span'); br.className = 'ar-br';
+    return br;
+  }
+
+  // end the line at the whitespace character at text offset `off`, which stays in the text
   function breakAt(el, off) {
-    guardStyle();
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n, pos = 0;
     while ((n = walker.nextNode())) {
       var len = n.data.length;
       if (off < pos + len) {
-        var local = off - pos;
-        var rest = n.splitText(local);
-        rest.data = rest.data.substring(1);
-        var br = document.createElement('br');
-        br.className = 'ar-br';
-        n.parentNode.insertBefore(br, rest);
+        var space = n.splitText(off - pos), br = lineEnd(el);
+        space.splitText(1);
+        n.parentNode.insertBefore(br, space);
+        br.appendChild(space);
         return;
       }
       pos += len;
@@ -168,7 +178,7 @@ function createAutoRag(auto) {
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT), n, line = 0, runs = [];
     while ((n = walker.nextNode())) {
       if (n.nodeType === 1 && n.classList.contains('ar-br')) { line++; continue; }
-      if (n.nodeType === 3 && /\S/.test(n.data)) runs.push([n, line]);
+      if (n.nodeType === 3 ? /\S/.test(n.data) : n.classList.contains('ar-hy')) runs.push([n, line]);      // the hyphen is set like the letters
     }
     var perLine = [];
     for (var i = 0; i < runs.length; i++) {
@@ -177,7 +187,7 @@ function createAutoRag(auto) {
       var baseL = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing);
       var baseW = cs.wordSpacing === 'normal' ? 0 : parseFloat(cs.wordSpacing);
       var span = document.createElement('span');
-      span.className = 'ar-fit'; guardStyle();
+      span.className = 'ar-fit'; guardStyle(el);
       span.style.letterSpacing = (baseL + f.ls).toFixed(3) + 'px';
       span.style.wordSpacing = (baseW + f.ws).toFixed(3) + 'px';
       span.__ls = baseL + f.ls; span.__base = baseL;
@@ -203,7 +213,7 @@ function createAutoRag(auto) {
         for (var j = 0; j < spans.length; j++) {
           var rs = spans[j].getClientRects();
           for (var q = 0; q < rs.length; q++) { lo = Math.min(lo, rs[q].left); hi = Math.max(hi, rs[q].right); }
-          chars += letters(spans[j].textContent);
+          chars += spans[j].firstChild.className === 'ar-hy' ? 1 : letters(spans[j].textContent);
         }
         if (!isFinite(hi) || !chars) continue;
         var actual = rightAlign ? right - lo : hi - left;
@@ -251,7 +261,7 @@ function createAutoRag(auto) {
   var ro = auto && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function (entries) {
     for (var i = 0; i < entries.length; i++) {
       var el = entries[i].target, w = el.clientWidth;
-      if (widths.get(el) === w) continue;   // our own <br>s don't change the width
+      if (widths.get(el) === w) continue;   // our own line ends don't change the width
       widths.set(el, w);
       rag(el);
     }
@@ -282,5 +292,5 @@ function createAutoRag(auto) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   }
 
-  return { _measure: measureWords, _breakAt: breakAt, _lineCount: lineCount, _groupLines: groupLines, _letters: letters, _ragsLeft: ragsLeft, _applyFit: applyFit, _correctLines: correctLines, _originals: originals, calibrate: calibrate, solveWords: solveWords, tokenize: tokenize, reset: function (el) { originals.delete(el); widths.delete(el); }, watch: watch, rag: rag, ragAll: ragAll, solveText: solveText, phraseSafe: phraseSafe, fontOf: fontOf, presets: PRESETS };
+  return { _measure: measureWords, _breakAt: breakAt, _lineEnd: lineEnd, _lineCount: lineCount, _groupLines: groupLines, _letters: letters, _ragsLeft: ragsLeft, _applyFit: applyFit, _correctLines: correctLines, _originals: originals, calibrate: calibrate, solveWords: solveWords, tokenize: tokenize, reset: function (el) { originals.delete(el); widths.delete(el); }, watch: watch, rag: rag, ragAll: ragAll, solveText: solveText, phraseSafe: phraseSafe, fontOf: fontOf, presets: PRESETS };
 }
