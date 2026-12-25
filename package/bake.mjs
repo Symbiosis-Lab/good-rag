@@ -79,7 +79,6 @@ function inPage() {
     var box = el.getBoundingClientRect(), cs = getComputedStyle(el), left = box.left + px(cs.paddingLeft), right = box.right - px(cs.paddingRight);
     var rtl = /right$/.test(cs.textAlign) || (cs.direction === 'rtl' ? /^(start|justify|-webkit-auto)$/.test(cs.textAlign) : cs.textAlign === 'end');
     while ((n = w.nextNode())) {
-      if (n.parentNode.closest && n.parentNode.closest('.ar-hy')) continue;   // the engine's hyphen; a baked one is drawn by CSS
       var re = /\S+/g, m;
       while ((m = re.exec(n.data))) {
         r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
@@ -123,9 +122,8 @@ function inPage() {
           at += n.data.length;
         } else if (n.nodeType === 1) {
           if (n.classList.contains('ar-hy')) { hy = true; continue; }
-          if (n.nodeName === 'BR' && n.classList.contains('ar-br')) {
-            var eat = /\s/.test(T.charAt(at)) && !hy;              // the space the engine took out for its <br>
-            breaks.push({ at: eat ? at + 1 : at, hy: hy }); if (eat) at++;
+          if (n.classList.contains('ar-br')) {                      // holds the space the line ends at, if there is one
+            at += n.textContent.length; breaks.push({ at: at, hy: hy });
             hy = false; continue;
           }
           walk(n);

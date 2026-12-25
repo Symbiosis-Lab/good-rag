@@ -44,5 +44,79 @@
     restore(p);
     check(p.innerHTML === text, 'Original markup lost');
   }
+  // a line end is not a new line: copying the paragraph, or reading its textContent, gives the words as written
+  const oneSpaced = s => s.replace(/\s+/g, ' ').trim();
+  // how far the words of each drawn line reach
+  const drawn = el => {
+    const ends = {}, r = document.createRange(), box = el.getBoundingClientRect(), walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (!/\S/.test(n.data)) continue;
+      r.selectNodeContents(n);
+      for (const q of r.getClientRects()) {
+        const line = Math.round((q.top + q.height / 2 - box.top) / 12);
+        if (q.width >= 0.5) ends[line] = Math.max(ends[line] || 0, q.right - box.left);
+      }
+    }
+    return Object.keys(ends).sort((a, b) => a - b).map(k => ends[k]);
+  };
+  const long = 'Extraordinarily complicated considerations notwithstanding, the <em>administration</em> unquestionably recommended comprehensive reconsideration of international transportation arrangements.';
+  const shadow = document.createElement('div').attachShadow({ mode: 'open' });
+  const frame = document.createElement('iframe'), spans = document.createElement('style');
+  frame.style.width = '2100px';
+  spans.textContent = '.styled span { margin: 0 9px; padding: 0 9px }';
+  document.body.append(shadow.host, frame, spans);
+  for (const [name, root, html, settings] of [
+    ['tracked', document.body, text, {}],
+    ['untracked', document.body, text, { track: 0, wordSpacing: false }],
+    ['hyphenated', document.body, long, { hyph: true }],
+    ['pre-line', document.body, text, {}],
+    ['spans styled by the page', document.body, text, { track: 0, wordSpacing: false }],
+    ['shadow root', shadow, text, { track: 0, wordSpacing: false }],
+    ['iframe', frame.contentDocument.body, text, { track: 0, wordSpacing: false }],
+  ]) {
+    const q = document.createElement('p');
+    q.style.cssText = 'width:190px;font:16px/24px serif' + (name === 'pre-line' ? ';white-space:pre-line' : '');
+    q.innerHTML = html;
+    q.className = name === 'spans styled by the page' ? 'styled' : '';
+    root.append(q);
+    const written = q.textContent, markup = q.innerHTML, css = q.style.cssText;
+    check(apply(q, settings), name + ': not set');
+    const breaks = q.querySelectorAll('.ar-br').length;
+    q.style.width = '2000px';   // with room to spare, only the set line ends still break
+    const plain = q.cloneNode();
+    plain.innerHTML = GoodRag.engine.exportHTML(q);   // the same lines, ended by <br>
+    q.after(plain);
+    const lines = drawn(q), expected = drawn(plain);
+    plain.remove();
+    check(breaks > 1 && lines.length === breaks + 1, name + ': ' + breaks + ' breaks, ' + lines.length + ' lines drawn');
+    if (name !== 'hyphenated') check(lines.every((x, i) => Math.abs(x - expected[i]) < 0.5), name + ': lines reach ' + lines + ', not ' + expected);
+    check(name !== 'hyphenated' || q.querySelector('.ar-fit > .ar-hy'), name + ': no hyphen tracked with its line');
+    check(q.textContent === written, name + ': textContent is ' + JSON.stringify(q.textContent));
+    if (root === document.body) {
+      getSelection().selectAllChildren(q);
+      const copied = getSelection().toString().trim();
+      getSelection().removeAllRanges();
+      check(copied === oneSpaced(written), name + ': copied ' + JSON.stringify(copied));
+    }
+    const out = GoodRag.engine.exportHTML(q);
+    check(out.split('<br>').length === breaks + 1 && !/ar-(br|hy)/.test(out), name + ': exported ' + out);
+    restore(q);
+    q.style.cssText = css;
+    check(q.innerHTML === markup, name + ': original markup lost');
+    q.remove();
+  }
+  shadow.host.remove(); frame.remove(); spans.remove();
+  p.innerHTML = 'one&nbsp;two';
+  AutoRag._breakAt(p, 3);
+  check(p.textContent === 'one two', 'No-break space at a line end: ' + JSON.stringify(p.textContent));
+
+  // hand tracking is kept as offsets into the paragraph as written: past a line end it must still land on its word
+  p.innerHTML = text;
+  p.style.width = '210px';
+  const at = p.textContent.indexOf('crossed');
+  apply(p, { hand: [[at, at + 7, 20]] });
+  const hand = [...p.querySelectorAll('.ar-hand')].map(s => s.textContent).join('');
+  check(hand === 'crossed', 'Hand tracking landed on ' + JSON.stringify(hand));
+  restore(p);
   result.textContent = 'Passed';
 </script>

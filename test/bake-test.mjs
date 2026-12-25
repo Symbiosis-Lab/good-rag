@@ -90,7 +90,6 @@ try {
   const lines = () => [...document.querySelectorAll('main p')].slice(0, 2).map((el) => {
     const out = [], r = document.createRange(), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     for (let n; (n = w.nextNode());) {
-      if (n.parentNode.closest('.ar-hy')) continue
       for (const m of n.data.matchAll(/\S+/g)) {
         r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
         for (const q of r.getClientRects()) {
