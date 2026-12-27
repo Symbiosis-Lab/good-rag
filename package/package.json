@@ -31,7 +31,11 @@
       "types": "./bake.d.ts",
       "default": "./bake.mjs"
     },
-    "./static": "./static.mjs"
+    "./static": "./static.mjs",
+    "./astro": {
+      "types": "./astro.d.ts",
+      "default": "./astro.mjs"
+    }
   },
   "files": [
     "cli.mjs",
@@ -47,6 +51,8 @@
     "bake.mjs",
     "bake.d.ts",
     "static.mjs",
+    "astro.mjs",
+    "astro.d.ts",
     "README.md"
   ],
   "peerDependencies": {
