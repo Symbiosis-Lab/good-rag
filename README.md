@@ -82,6 +82,49 @@ apply(intro, { track: 10 })
 
 Call `apply` again when the column width or font changes. Paragraphs in the same column can adjust one another’s line endings. Call `restore(intro)` before replacing the text. Both functions rebuild the contents of the paragraph, so use them on static text.
 
+### Set it at build time
+
+`goodrag.js` sets every paragraph in the reader's browser: it measures each one after the fonts load, and again when the width changes. On a long page that is real work for a phone. Good Rag can do it once, when you build the site, instead. Your pages then ship with the line breaks and spacing already in the HTML, and no Good Rag script at all.
+
+```sh
+npm i -D good-rag playwright && npx playwright install chromium
+npx good-rag bake dist            # after your build: dist, out, build, _site...
+```
+
+It opens each built page in a headless Chromium with your fonts, sets every `data-good-rag` paragraph with the same engine as `good-rag/engine` at a few screen widths, from 320 to 1280, and writes the result into the files. It changes only the inside of those paragraphs and adds one `<style>` before `</head>`. CSS container queries pick the set that fits the paragraph's width, so the page measures nothing. Before it writes anything, it checks each set against the engine's own lines at the width it was made for. Running it again does nothing.
+
+In Astro:
+
+```js
+// astro.config.mjs
+import goodRag from 'good-rag/astro'
+
+export default defineConfig({ integrations: [goodRag()] })
+```
+
+Anywhere else, after the build (Next.js with `output: 'export'`, Vite, Eleventy, Hugo):
+
+```js
+import { bake } from 'good-rag/bake'
+await bake({ dir: 'dist', log: console.log })
+```
+
+| option | | |
+|---|---|---|
+| `widths` | `--widths 360,390,768` | screen widths to set at; the default covers common phones, a tablet and a laptop |
+| `stretch` | `--stretch 0.05` | how much wider than its width a set is kept; past that the paragraph wraps as usual |
+| `base` | `--base /docs/` | when the site is served below a path; the Astro integration reads it from your config |
+| `anyFont` | `--any-font` | also set paragraphs in a font the page does not load (see below) |
+
+Good to know:
+
+- **Fonts.** A set is only right in the font it was measured in. Paragraphs are set only when their font is a web font the page loads, so readers get the same one. A system font differs from one computer to the next, so those paragraphs are left alone unless you pass `--any-font`. While a web font is still loading with `font-display: swap`, the fallback shows the baked breaks for a moment, so preload the font. If a reader never gets it (blocked, or a stylesheet of their own), add `<script type="module">import 'good-rag/static'</script>`: once the page is idle it compares each paragraph's line count with the baked one, and takes the breaks off any paragraph where they differ.
+- **Widths.** Between and past the widths it was set at, a paragraph keeps the nearest narrower set while it still fits, then wraps as it would without Good Rag. Nothing runs past the column. Paragraphs in a fixed-width column are the same at most screen widths, so a few cover nearly every reader.
+- **What it leaves alone**, to wrap as usual: paragraphs with a `width` setting or tracking set by hand in the panel, paragraphs whose width comes from their text (floats, inline blocks), and any it cannot match up with the HTML file. It says which, and why.
+- **Text that changes on the page**, such as React components that render again with new text, cannot be baked. Use `good-rag/engine` for those.
+- **Languages** are set as at runtime: it keeps what the engine did.
+- The HTML gets larger: a 1,100-word article went from 3 to 17 KB gzipped, still well under `goodrag.js` at 104 KB. Container queries need Chrome 105, Safari 16 or Firefox 110; older browsers wrap the text as usual.
+
 ## Settings
 
 All optional. For example, `<p data-good-rag='{"track":10}'>` keeps the tracking changes smaller.
@@ -115,10 +158,11 @@ node package/cli.mjs path/to/a/folder-of-html
 | `src/runtime.js` | measuring text and placing breaks in the browser |
 | `src/check.js` | finds poor rags and widows, draws the red pen |
 | `src/panel.js` | the panel |
+| `package/bake.mjs` | build time: sets the paragraphs in Chromium and writes them into the HTML |
 | `package/` | what goes to npm |
 | `extension/` | the Chrome extension: load it unpacked at `chrome://extensions` |
 
-No dependencies. Edit `src/`, then run `sh build.sh`; this builds both copies of `goodrag.js` and `package/engine.mjs`. Serve the repository with `python3 -m http.server` and open `/test/engine.html` to compare the two imports.
+No dependencies. Edit `src/`, then run `sh build.sh`; this builds both copies of `goodrag.js` and `package/engine.mjs`. Serve the repository with `python3 -m http.server` and open `/test/engine.html` to compare the two imports. `node test/core-test.js` prints the core's line breaks. `node test/bake-test.mjs` bakes a small page in Chromium and checks it against the engine; it needs Playwright (`npm i --no-save playwright && npx playwright install chromium`).
 
 **Is your language set wrong?** Open an issue with the text, the column width and a screenshot. The rules for small words are in `SMALL`, in `src/engine.js`.
 
