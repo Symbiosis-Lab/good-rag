@@ -13,14 +13,12 @@ function lineCount(el) {
   return n
 }
 
-// which of the paragraph's sets is showing: the one whose breaks are displayed
+// which of the paragraph's sets is showing: the one whose breaks are exactly those displayed. A break several widths
+// share carries all their classes, so its first class need not be the one showing
 function shown(el) {
-  for (const br of el.querySelectorAll('br.gr-b')) {
-    if (getComputedStyle(br).display === 'none') continue
-    const k = [...br.classList].find((c) => /^_[a-z]$/.test(c))
-    return k ? k.charCodeAt(1) - 97 : -1
-  }
-  return -1
+  const brs = [...el.querySelectorAll('br.gr-b')], on = brs.map((br) => getComputedStyle(br).display !== 'none')
+  const k = on.includes(true) && [...brs[on.indexOf(true)].classList].find((c) => /^_[a-z]$/.test(c) && brs.every((br, j) => on[j] === br.classList.contains(c)))
+  return k ? k.charCodeAt(1) - 97 : -1
 }
 
 export function check(root = document) {
