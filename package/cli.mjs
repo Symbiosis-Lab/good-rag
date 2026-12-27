@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // npx good-rag          an npm project: installs it (or updates it) and adds one line. A folder of HTML: shows it with Good Rag on.
 // npx good-rag 3000     any site that is already running on this computer, whatever it is built with. Changes no files.
+// npx good-rag bake dist   after a build: writes the line breaks and spacing into the HTML, so pages ship no script.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -19,6 +20,21 @@ async function show(what) {
   await new Promise(() => {})
 }
 const arg = process.argv[2]
+if (arg === 'bake') {
+  const a = process.argv.slice(3), o = { log: (m) => console.log('  ' + m) }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--widths') o.widths = String(a[++i]).split(',').map(Number).filter((n) => n > 0)
+    else if (a[i] === '--stretch') o.stretch = Number(a[++i])
+    else if (a[i] === '--base') o.base = a[++i]
+    else if (a[i] === '--any-font') o.anyFont = true
+    else if (!a[i].startsWith('-') && !o.dir) o.dir = resolve(a[i])
+    else stop(`Not an option: ${a[i]}\n\n  npx good-rag bake <built folder> [--widths 360,390,768] [--stretch 0.05] [--base /docs/] [--any-font]`)
+  }
+  if (!o.dir || !existsSync(o.dir)) stop('Give it the folder your build writes, like: npx good-rag bake dist')
+  const { bake } = await import('./bake.mjs')
+  try { const r = await bake(o); console.log(`\n  ${r.baked} of ${r.paragraphs} paragraphs baked.\n`) } catch (e) { stop(e.message) }
+  process.exit(0)
+}
 if (arg) {
   let to
   try { to = new URL(/^\d+$/.test(arg) ? `http://localhost:${arg}` : /^https?:/.test(arg) ? arg : `http://${arg}`) } catch { /* said below */ }

@@ -26,7 +26,12 @@
     "./react": {
       "types": "./react.d.ts",
       "default": "./react.mjs"
-    }
+    },
+    "./bake": {
+      "types": "./bake.d.ts",
+      "default": "./bake.mjs"
+    },
+    "./static": "./static.mjs"
   },
   "files": [
     "cli.mjs",
@@ -39,13 +44,20 @@
     "dev.d.ts",
     "react.mjs",
     "react.d.ts",
+    "bake.mjs",
+    "bake.d.ts",
+    "static.mjs",
     "README.md"
   ],
   "peerDependencies": {
-    "react": ">=17"
+    "react": ">=17",
+    "playwright": ">=1.40"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "playwright": {
       "optional": true
     }
   },
