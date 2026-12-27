@@ -63,8 +63,10 @@ function Intro() {
 
 ```html
 <p data-good-rag>...</p>
-<script src="/goodrag.js"></script>
+<script src="/goodrag.js" defer></script>
 ```
+
+`goodrag.js` only sets the paragraphs: it waits for your fonts, so `defer` holds nothing back. The panel is a separate file, `goodrag-panel.js`, that loads only when you ask for it (`good-rag/dev`, `<GoodRagRoot />`, `data-dev` on the script tag, or `?goodrag` in the address, which fetches it from beside `goodrag.js`).
 
 Paragraphs are set again when their width changes. In React, keep the paragraph's text static, or give the element a `key` that changes with the text.
 
@@ -123,7 +125,7 @@ Good to know:
 - **What it leaves alone**, to wrap as usual: paragraphs with a `width` setting or tracking set by hand in the panel, paragraphs whose width comes from their text (floats, inline blocks), and any it cannot match up with the HTML file. It says which, and why.
 - **Text that changes on the page**, such as React components that render again with new text, cannot be baked. Use `good-rag/engine` for those.
 - **Languages** are set as at runtime: it keeps what the engine did.
-- The HTML gets larger: a 1,100-word article went from 3 to 17 KB gzipped, still well under `goodrag.js` at 104 KB. Container queries need Chrome 105, Safari 16 or Firefox 110; older browsers wrap the text as usual.
+- The HTML gets larger: a 1,100-word article went from 3 to 17 KB gzipped, still well under `goodrag.js` at 40 KB. Container queries need Chrome 105, Safari 16 or Firefox 110; older browsers wrap the text as usual.
 
 ## Settings
 
@@ -157,12 +159,13 @@ node package/cli.mjs path/to/a/folder-of-html
 | `src/engine.js` | language rules, evening out the lines, settings |
 | `src/runtime.js` | measuring text and placing breaks in the browser |
 | `src/check.js` | finds poor rags and widows, draws the red pen |
-| `src/panel.js` | the panel |
+| `src/page.js` | `goodrag.js` on a page: registers `data-good-rag` paragraphs and sets them again when their width changes |
+| `src/panel.js` | the panel, in `goodrag-panel.js`, built on `page.js` |
 | `package/bake.mjs` | build time: sets the paragraphs in Chromium and writes them into the HTML |
 | `package/` | what goes to npm |
 | `extension/` | the Chrome extension: load it unpacked at `chrome://extensions` |
 
-No dependencies. Edit `src/`, then run `sh build.sh`; this builds both copies of `goodrag.js` and `package/engine.mjs`. Serve the repository with `python3 -m http.server` and open `/test/engine.html` to compare the two imports. `node test/core-test.js` prints the core's line breaks. `node test/bake-test.mjs` bakes a small page in Chromium and checks it against the engine; it needs Playwright (`npm i --no-save playwright && npx playwright install chromium`).
+No dependencies. Edit `src/`, then run `sh build.sh`; this builds `package/goodrag.js`, `package/goodrag-panel.js` (both minified with esbuild through `npx` when it can be fetched; `MINIFY=off sh build.sh` leaves them readable), `extension/goodrag.js` (the two together, readable) and `package/engine.mjs`. Serve the repository with `python3 -m http.server` and open `/test/engine.html` to compare the two imports. `node test/core-test.js` prints the core's line breaks. `node test/bake-test.mjs` bakes a small page in Chromium and checks it against the engine; it needs Playwright (`npm i --no-save playwright && npx playwright install chromium`).
 
 **Is your language set wrong?** Open an issue with the text, the column width and a screenshot. The rules for small words are in `SMALL`, in `src/engine.js`.
 

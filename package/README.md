@@ -61,8 +61,10 @@ function Intro() {
 
 ```html
 <p data-good-rag>...</p>
-<script src="/goodrag.js"></script>
+<script src="/goodrag.js" defer></script>
 ```
+
+`goodrag.js` only sets the paragraphs: it waits for your fonts, so `defer` holds nothing back. The panel is a separate file, `goodrag-panel.js`, that loads only when you ask for it (`good-rag/dev`, `<GoodRagRoot />`, `data-dev` on the script tag, or `?goodrag` in the address, which fetches it from beside `goodrag.js`).
 
 Paragraphs are set again when their width changes. In React, keep the paragraph's text static, or give the element a `key` that changes with the text.
 
@@ -121,7 +123,7 @@ Good to know:
 - **What it leaves alone**, to wrap as usual: paragraphs with a `width` setting or tracking set by hand in the panel, paragraphs whose width comes from their text (floats, inline blocks), and any it cannot match up with the HTML file. It says which, and why.
 - **Text that changes on the page**, such as React components that render again with new text, cannot be baked. Use `good-rag/engine` for those.
 - **Languages** are set as at runtime: it keeps what the engine did.
-- The HTML gets larger: a 1,100-word article went from 3 to 17 KB gzipped, still well under `goodrag.js` at 104 KB. Container queries need Chrome 105, Safari 16 or Firefox 110; older browsers wrap the text as usual.
+- The HTML gets larger: a 1,100-word article went from 3 to 17 KB gzipped, still well under `goodrag.js` at 40 KB. Container queries need Chrome 105, Safari 16 or Firefox 110; older browsers wrap the text as usual.
 
 ## Settings
 
