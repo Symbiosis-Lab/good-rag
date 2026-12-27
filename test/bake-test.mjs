@@ -48,6 +48,8 @@ const body = [
   `<p>${TEXT[2]}</p>`,
 ].join('\n')
 const WIDTHS = [360, 412, 768]
+// the guard's check alone: its own run when the page is idle would race the calls below
+const guard = readFileSync(join(pkg, 'static.mjs'), 'utf8').replace(/^export function/m, 'function').replace(/^if \(typeof document[\s\S]*/m, '') + '\nwindow.__check = check'
 
 const dir = mkdtempSync(join(tmpdir(), 'good-rag-bake-'))
 const browser = await chromium.launch({ args: ['--no-sandbox'] })
@@ -127,12 +129,23 @@ try {
     }
     // the guard: with another font the baked lines no longer fit, and it takes them off
     await p.setViewportSize({ width, height: 800 })
-    const guard = readFileSync(join(pkg, 'static.mjs'), 'utf8').replace(/^export function/m, 'function') + '\nwindow.__check = check'
     await p.addScriptTag({ content: guard })
     assert.equal(await p.evaluate(() => window.__check()), 0, 'as baked, nothing to take off')
     await p.addStyleTag({ content: 'main p{font-family:monospace}' })
     assert.equal(await p.evaluate(() => window.__check()), 2)
     assert.equal(await p.evaluate(() => document.querySelectorAll('[data-gr]').length), 0)
+    await ctx.close()
+  }
+
+  // a break two widths share carries both their classes: the guard reads the set that is showing, not the first class
+  {
+    const ctx = await browser.newContext(), p = await ctx.newPage()
+    await p.setContent(`<style>[data-good-rag-static]{container:good-rag/inline-size}.gr-b{display:none}@container good-rag (0px <= width){[data-gr="0"] ._b{display:inline}}</style>
+<p data-good-rag-static data-gr="0" data-gr-lines="3 2" style="width:20em;font:16px/1.5 serif">One two<br class="gr-b _a _b">three four<br class="gr-b _a">five six</p>`)
+    await p.addScriptTag({ content: guard })
+    assert.equal(await p.evaluate(() => window.__check()), 0, 'the second set shows its 2 lines: nothing to take off')
+    await p.addStyleTag({ content: 'p{width:1em!important}' })
+    assert.equal(await p.evaluate(() => window.__check()), 1, 'squeezed to more lines, it is taken off')
     await ctx.close()
   }
 } finally {
