@@ -1,7 +1,7 @@
 /* Good Rag floating panel. Lives in a Shadow DOM so the host page's CSS never reaches it,
    and it never styles the host page (except the paragraph being ragged).
-   GoodRag.open() / close() / apply(el, settings). Elements with data-good-rag='{...}'
-   are ragged on load and on resize without the panel. */
+   GoodRag.open() / close() / dev(). Loaded after goodrag.js (page.js), whose registry and resizing it builds on:
+   the paragraphs page.js has registered are taken over, not set again. */
 (function () {
   var E = GoodRagEngine;
   var host = null, root = null, overlay = null, current = null, picking = false, S = E.norm({}), touched = [], group = [], groupOv = [];
@@ -9,7 +9,7 @@
   // the eye: every paragraph Good Rag set on this page goes back to how it was, then all come back
   function pageOriginal(on) {
     if (on) {
-      var els = watched.concat(touched, group, current ? [current] : []).filter(function (el, i, a) { return a.indexOf(el) === i && el.isConnected && el.__goodrag && !el.__grOff; });
+      var els = P.watched().concat(touched, group, current ? [current] : []).filter(function (el, i, a) { return a.indexOf(el) === i && el.isConnected && el.__goodrag && !el.__grOff; });
       if (!els.length) { toast('Nothing changed on this page yet'); return; }
       orig = els; showing = 'before';
       els.forEach(function (el) { E.restore(el); });
@@ -21,10 +21,9 @@
     sync();
   }
   // registry: paragraphs declared in code (data-good-rag, useGoodRag, GoodRag.register), like DialKit's panels
-  var REG = [], devMode = false, me = document.currentScript;
+  var api = window.GoodRag, P = api._page, REG = P.REG, entryOf = P.entryOf, watch = P.watch, devMode = false;
   var store = { get: function (k) { try { return JSON.parse(localStorage.getItem('good-rag:' + k)); } catch (e) { return null; } },
     set: function (k, v) { try { v ? localStorage.setItem('good-rag:' + k, JSON.stringify(v)) : localStorage.removeItem('good-rag:' + k); } catch (e) {} } };
-  function entryOf(el) { for (var i = 0; i < REG.length; i++) if (REG[i].el === el) return REG[i]; return null; }
   // only what differs from the level's own defaults (the level itself when it is not the default)
   function diff(S) {
     var d = E.defaultsFor(S.level), o = {};
@@ -376,7 +375,7 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
       var out = ['Apply these Good Rag settings in this codebase. Good Rag (npm package good-rag) sets paragraphs in a near-rectangle rag: tracking and word spacing per line, never justified.', '',
         'For each paragraph below, find the element in the source whose text starts with the quoted words. Put the setting on that element, replacing any Good Rag setting it already has. Change nothing else, and never the text.',
         '- React: import { useGoodRag } from \'good-rag/react\', then const ref = useGoodRag(name, settings) in that component and ref={ref} on the paragraph. Use the values below as the settings, in a client component.',
-        '- Plain HTML: add the data-good-rag attribute exactly as given, and load the tool once per page: import \'good-rag\' in the main script, or <script src="/goodrag.js"></script> before </body> if there is no build step (the file is node_modules/good-rag/goodrag.js).',
+        '- Plain HTML: add the data-good-rag attribute exactly as given, and load the tool once per page: import \'good-rag\' in the main script, or <script src="/goodrag.js" defer></script> if there is no build step (the file is node_modules/good-rag/goodrag.js).',
         'If good-rag is not in package.json yet, run npm install good-rag.', '',
         'Page: ' + location.href.split('#')[0], ''];
       els.forEach(function (el, i) {
@@ -1098,28 +1097,9 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
     nudge((e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 5 : 1));
   }, true);
 
-  /* Every paragraph Good Rag has set is set again when its column changes: a new width, a new type size at a
-     breakpoint, a font that arrives late. It happens before the page is painted, so old breaks never show in a new column. */
-  var lastW = new WeakMap(), watched = [];
-  function shape(el) { var c = getComputedStyle(el), p = el.parentElement; return [el.clientWidth, p && el.__goodrag && el.__goodrag.S.width ? p.clientWidth + '/' + (innerWidth > 820) : '', c.fontSize, c.fontFamily, c.fontWeight, c.letterSpacing, c.textAlign].join('|'); }
-  function reset(el, force) {
-    if (orig) return;
-    if (!el.isConnected || !el.clientWidth) return;
-    var k = shape(el); if (!force && lastW.get(el) === k) return;
-    var en = entryOf(el);
-    if (!el.__grOff) {
-      if (el === current && host) { if (showing === 'after') run(); }
-      else if (en) E.ragWith(el, en.S);
-      else if (el.__goodrag) E.ragWith(el, el.__goodrag.S);
-    }
-    lastW.set(el, shape(el));
-  }
-  var ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function (en) { en.forEach(function (x) { reset(x.target); }); }) : null;
-  function watch(el) { if (watched.indexOf(el) < 0) watched.push(el); if (ro) ro.observe(el); }
-  function all(force) { watched = watched.filter(function (el) { return el.isConnected; }); watched.forEach(function (el) { reset(el, force); }); }
-  addEventListener('resize', function () { all(); });
-  addEventListener('beforeprint', function () { all(); });
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { all(true); });
+  // page.js sets the paragraphs again when their column changes; while the panel is open it asks first
+  P.panel.hold = function () { return !!orig; };                                  // the eye is showing the original page
+  P.panel.set = function (el) { if (el !== current || !host) return false; if (showing === 'after') run(); return true; };
 
   function open(opts) {
     var fresh = !host; if (fresh) build();
@@ -1211,35 +1191,10 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
   // restore every paragraph the panel touched
   function resetAll() { touched.forEach(function (el) { E.restore(el); }); touched = []; lastStats = null; if (host) sync(); }
 
-  function attrSettings(el) { try { return JSON.parse(el.getAttribute('data-good-rag') || '{}'); } catch (e) { return {}; } }
-  function auto() {
-    var els = document.querySelectorAll('[data-good-rag]');
-    for (var i = 0; i < els.length; i++) if (!entryOf(els[i])) register(els[i], null, attrSettings(els[i]), 'html');
-    if (me && me.hasAttribute('data-dev') || /[?&]goodrag\b/.test(location.search)) dev();
-  }
-
-  // Declare a paragraph in code. In dev, values tuned in the panel override the code values
-  // (kept in localStorage per name) until you copy them back. Returns an unregister function.
-  function register(el, name, code, kind) {
-    var en = entryOf(el);
-    name = name || el.getAttribute('data-good-rag-name') || el.id || el.textContent.replace(/\s+/g, ' ').trim().split(' ').slice(0, 4).join(' ').slice(0, 40);
-    code = E.norm(code || {});
-    if (!en) { en = { el: el, name: name, code: code, kind: kind || 'js', S: code }; REG.push(en); }
-    else { en.name = name; en.code = code; en.kind = kind || en.kind; en.S = code; }
-    var o = devMode && store.get(name);
-    if (o) en.S = E.norm(o);
-    lastW.set(el, shape(el));                                    // not before the fonts are in, and then once
-    whenReady(function () { if (entryOf(el)) { if (el.clientWidth) reset(el, true); else lastW.delete(el); } });
-    watch(el);
-    if (host) sync();
-    return function () {
-      var i = REG.indexOf(en); if (i >= 0) REG.splice(i, 1);
-      if (ro) ro.unobserve(el); watched = watched.filter(function (x) { return x !== el; });
-      if (el === current) { current = null; lastStats = null; }
-      if (host) sync();
-    };
-  }
-  function whenReady(fn) { (document.fonts ? document.fonts.ready : Promise.resolve()).then(fn); }
+  // paragraphs declared in code (page.js registers them): in dev, values tuned in the panel override the code values
+  P.panel.adopt = function (en) { var o = devMode && store.get(en.name); if (o) en.S = E.norm(o); };
+  P.panel.changed = function () { if (host) sync(); };
+  P.panel.gone = function (el) { if (el === current) { current = null; lastStats = null; } if (host) sync(); };
 
   // dev mode: the panel lists every declared paragraph and keeps your tuning across reloads
   function dev() {
@@ -1265,10 +1220,9 @@ input[type=range]::-moz-range-thumb{width:3px;height:14px;border:0;border-radius
     return "data-good-rag='" + json.replace(/'/g, '&#39;') + "'";
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', auto);
-  else auto();
-
-  var api = { update: update, open: open, close: close, dev: dev, register: register, code: function (el) { var en = entryOf(el); return codeFor(el, en ? en.S : S); }, list: function () { return REG.map(function (en) { return { name: en.name, el: en.el, settings: en.S, code: en.code }; }); }, apply: function (el, s) { var r = E.ragWith(el, s || {}); if (r) { el.__grOff = false; watch(el); } return r; }, restore: E.restore, resetAll: resetAll, engine: E, marked: function () { return chk ? chk.pending().map(function (it) { return it.el; }) : []; },
+  var withPanel = { update: update, open: open, close: close, dev: dev, code: function (el) { var en = entryOf(el); return codeFor(el, en ? en.S : S); }, resetAll: resetAll, marked: function () { return chk ? chk.pending().map(function (it) { return it.el; }) : []; },
     select: function (el) { open({ select: el }); watch(el); } };
-  window.GoodRag = api;
+  for (var k in withPanel) api[k] = withPanel[k];
+  // data-dev or ?goodrag asked for the panel before it was here
+  if (P.pending) { P.pending = false; dev(); }
 })();

@@ -15,6 +15,7 @@
   "main": "goodrag.js",
   "exports": {
     ".": "./goodrag.js",
+    "./panel": "./goodrag-panel.js",
     "./engine": {
       "types": "./engine.d.mts",
       "import": "./engine.mjs"
@@ -41,6 +42,7 @@
     "cli.mjs",
     "serve.mjs",
     "goodrag.js",
+    "goodrag-panel.js",
     "engine.mjs",
     "engine.d.mts",
     "settings.d.ts",

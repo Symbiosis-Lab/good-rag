@@ -20,7 +20,8 @@ export function useGoodRag(name, settings = {}) {
 export function GoodRagRoot() {
   useEffect(() => {
     let G;
-    load().then((g) => { G = g; g.dev(); });
+    // the panel is a file of its own, fetched only here
+    load().then((g) => g.dev || import('./goodrag-panel.js')).then(() => { G = window.GoodRag; G.dev(); });
     return () => { if (G) G.close(); };
   }, []);
   return null;

@@ -18,9 +18,9 @@ function add(buf) {
   return Buffer.from(i < 0 ? s + TAG : s.slice(0, i) + TAG + s.slice(i), 'latin1')
 }
 
-function own(req, res) {                                        // Good Rag's two files
+function own(req, res) {                                        // Good Rag's own files
   const name = req.url.split('?')[0].slice(BASE.length)
-  if (!['dev.mjs', 'goodrag.js'].includes(name)) { res.writeHead(404).end(); return }
+  if (!['dev.mjs', 'goodrag.js', 'goodrag-panel.js'].includes(name)) { res.writeHead(404).end(); return }
   res.writeHead(200, { 'content-type': TYPES.js, 'cache-control': 'no-store' }).end(readFileSync(join(here, name)))
 }
 

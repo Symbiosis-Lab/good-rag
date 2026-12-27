@@ -23,7 +23,9 @@ if (local && !window.__goodRagDev) {
     const port = new URL(import.meta.url).searchParams.get('port')        // set when you look at a running site through npx good-rag 3000
     if (i >= 0 && a[i] > b[i]) window.GoodRag.update(seen.v, 'npx good-rag@latest' + (/^\d+$/.test(port || '') ? ' ' + port : ''))
   }
-  const open = () => (window.GoodRag ? Promise.resolve() : import('./goodrag.js')).then(() => {
+  // goodrag.js sets the page (the site's own copy, when it loads one); the panel comes on top of it, only here
+  const open = () => (window.GoodRag ? Promise.resolve() : import('./goodrag.js'))
+    .then(() => window.GoodRag.open || import('./goodrag-panel.js')).then(() => {
     // collapsed, with the count on it: links and text on your page keep working until you open it
     if (!document.querySelector('good-rag-panel')) window.GoodRag.open({ mini: true })
     return news()
